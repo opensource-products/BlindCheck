@@ -1,0 +1,21 @@
+You are continuing work started in another session. Push the finished Blindcheck MVP to a branch named `dev` on this fork (ajayzend/BlindCheck), then open a pull request from `dev` to this fork's default branch.
+
+The code is finished and lives on the PUBLIC upstream repo https://github.com/opensource-products/BlindCheck, branch `claude/intelligent-albattani-mrrhe2`: 6 commits on top of "Initial commit" (the newest adds docs/fork-session-prompt.txt). Do not rewrite, squash or rebase those commits.
+
+1. Run `git fetch https://github.com/opensource-products/BlindCheck claude/intelligent-albattani-mrrhe2` and check out FETCH_HEAD as local branch `dev`. If this fork's default branch has commits that are not ancestors of it, merge the default branch into `dev` (no force push, no rebase) and tell me.
+2. Run `python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"`, then `ruff check .`, `python -m pytest -q` (expect 74 passed) and `blindcheck demo -q` (expect "20/20 verdicts matched"). If anything fails, stop and report it. Do not work around it.
+3. Run `git push -u origin dev`.
+4. Check for a PR template, then open a PR from `dev` to the default branch with `gh api repos/ajayzend/BlindCheck/pulls -f head=dev -f base=<default branch> -f title=... -f body=...`. The user called the default branch "master"; use whatever it actually is and say which. The body should cover:
+   - Phase 0: 20 synthetic concierge cases, `blindcheck concierge`, results in phase0/results, interview guide in docs/phase0/README.md. Say clearly that these are synthetic, not real market validation.
+   - Phase 1: design spec in docs/phase1-spec.md.
+   - Phase 2 MVP: GitHub App with the `verify` label and `/confirm`; hidden tests generated from the code's public interface (ast) with validation and regeneration; encrypted vault with short-lived tokens; runner GitHub Action; tamper, claim and dependency checkers; verdict comment with a "Copy for agent" block; re-run on PR update; a sweeper for stale checks; offline rule-based mode when ANTHROPIC_API_KEY is not set.
+   - How to try it: `pip install -e ".[dev]"`, then `blindcheck demo phase0/cases/04-cart-weakened-test`; also point to docs/QUICKSTART.md.
+   - Test results.
+   - Known limits: not yet run against real GitHub, Postgres or the Claude API; the Action must use `@dev` until this is merged; runner_client.py was deliberately kept at an earlier version, so in real CI the hidden tests run with the PR's own conftest.py (such hooks are still flagged as warnings); the trust limits in spec section 7.
+   End the body with:
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+   Then reply with the PR link and the test results.
+
+Do not include any model identifiers in commits or the PR body.
