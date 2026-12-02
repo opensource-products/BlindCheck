@@ -1,0 +1,38 @@
+# Mutation testing is slow (thousands of mutants), so it runs weekly and on demand, not on every push.
+name: Mutation testing
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      min-score:
+        description: Minimum mutation score (%)
+        default: "85"
+
+permissions:
+  contents: read
+
+jobs:
+  mutmut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: mutmut run --max-children 4
+      - run: mutmut export-cicd-stats
+      - run: python scripts/mutation_gate.py --min-score "${{ inputs.min-score || '85' }}"
+      - name: Surviving mutants
+        if: always()
+        run: mutmut results > mutmut-results.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: |
+            mutmut-results.txt
+            mutants/mutmut-cicd-stats.json

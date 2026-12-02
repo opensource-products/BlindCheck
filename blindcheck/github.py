@@ -169,13 +169,13 @@ class GitHubClient:
 class FakeGitHub:
     """In-memory GitHub for tests and local demos."""
 
-    def __init__(self):
+    def __init__(self, first_id: int = 1000):
         self.issues: dict[tuple[str, int], dict] = {}
         self.comments: dict[int, dict] = {}
         self.check_runs: dict[int, dict] = {}
         self.trees: dict[tuple[str, str], dict[str, str]] = {}
         self.merge_bases: dict[tuple[str, str, str], str] = {}
-        self._next = 1000
+        self._next = first_id  # real GitHub check-run and comment IDs are already above 2**31
 
     def _id(self) -> int:
         self._next += 1

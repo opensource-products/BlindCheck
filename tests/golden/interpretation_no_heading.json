@@ -1,0 +1,22 @@
+{
+  "open_questions": [
+    "R2: what is a concrete example? Reply as `R2: \\`call(args)\\` returns \\`value\\``."
+  ],
+  "requirements": [
+    {
+      "examples": [
+        "`a(1)` returns `1`"
+      ],
+      "id": "R1",
+      "testable": true,
+      "text": "`a(1)` returns `1`"
+    },
+    {
+      "examples": [],
+      "id": "R2",
+      "testable": false,
+      "text": "vague thing"
+    }
+  ],
+  "unverifiable": []
+}

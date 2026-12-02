@@ -59,7 +59,8 @@ def requirement_verdicts(
             out.append(RequirementVerdict(id=req.id, text=req.text, status=Status.PASS,
                                           detail=f"{len(passed)} hidden test{'s' if len(passed) != 1 else ''} passed"))
         else:
-            reason = next((r.message for r in results if r.outcome == Outcome.COULD_NOT_VERIFY), "no results")
+            reason = next((r.message for r in results if r.outcome == Outcome.COULD_NOT_VERIFY),
+                          "no hidden test ran for this requirement")
             out.append(RequirementVerdict(id=req.id, text=req.text, status=Status.COULD_NOT_VERIFY,
                                           detail=reason.strip().splitlines()[0][:200] if reason.strip() else "could not run"))
     return out
@@ -91,7 +92,7 @@ def build_verdict(
     n_cnv = sum(r.status == Status.COULD_NOT_VERIFY for r in reqs)
     n_warn_findings = sum(f.severity in (Severity.WARN, Severity.FAIL) for f in findings)
     summary = (f"{n_pass}/{len(reqs)} requirements verified, {n_fail} failed, {n_cnv} could not verify; "
-               f"{n_warn_findings} warning{'s' if n_warn_findings != 1 else ''}")
+               f"{n_warn_findings} issue{'s' if n_warn_findings != 1 else ''} from checkers")
     verdict = Verdict(status=status, summary=summary, requirements=reqs, findings=findings)
     verdict.markdown = render_markdown(verdict, ticket_ref, head_sha)
     return verdict

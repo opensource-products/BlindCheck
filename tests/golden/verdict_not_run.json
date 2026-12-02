@@ -1,0 +1,19 @@
+{
+  "findings": [],
+  "requirements": [
+    {
+      "detail": "Hidden tests have not run",
+      "id": "R1",
+      "status": "could_not_verify",
+      "text": "Doubles numbers | pipes escaped"
+    },
+    {
+      "detail": "Hidden tests have not run",
+      "id": "R2",
+      "status": "could_not_verify",
+      "text": "Rejects strings"
+    }
+  ],
+  "status": "could_not_verify",
+  "summary": "0/2 requirements verified, 0 failed, 2 could not verify; 0 issues from checkers"
+}

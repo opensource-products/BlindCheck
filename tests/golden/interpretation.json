@@ -1,0 +1,56 @@
+{
+  "open_questions": [
+    "R4: what is a concrete example? Reply as `R4: \\`call(args)\\` returns \\`value\\``."
+  ],
+  "requirements": [
+    {
+      "examples": [
+        "`double(2)` returns `4`"
+      ],
+      "id": "R1",
+      "testable": true,
+      "text": "Doubles: `double(2)` returns `4`"
+    },
+    {
+      "examples": [
+        "`f(\"a|b\")` returns `\"a|b\"`"
+      ],
+      "id": "R2",
+      "testable": true,
+      "text": "Pipes | in text: `f(\"a|b\")` returns `\"a|b\"`"
+    },
+    {
+      "examples": [
+        "`double(\"a\")` raises `TypeError`"
+      ],
+      "id": "R3",
+      "testable": true,
+      "text": "Rejects strings: `double(\"a\")` raises `TypeError`"
+    },
+    {
+      "examples": [],
+      "id": "R4",
+      "testable": false,
+      "text": "Big numbers work"
+    },
+    {
+      "examples": [
+        "`g(1)` returns `2`"
+      ],
+      "id": "R5",
+      "testable": true,
+      "text": "`g(1) == 2`"
+    },
+    {
+      "examples": [
+        "`h()` returns `None`"
+      ],
+      "id": "R6",
+      "testable": true,
+      "text": "`h()` should return `None`"
+    }
+  ],
+  "unverifiable": [
+    "Should feel fast and intuitive"
+  ]
+}

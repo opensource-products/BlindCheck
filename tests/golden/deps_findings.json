@@ -1,0 +1,40 @@
+[
+  {
+    "checker": "dependencies",
+    "detail": "",
+    "severity": "info",
+    "title": "Could not check `broken-pkg` on PyPI"
+  },
+  {
+    "checker": "dependencies",
+    "detail": "first released N days ago",
+    "severity": "warn",
+    "title": "`fresh-pkg` is new or rarely used"
+  },
+  {
+    "agent_instruction": "The package `ghost-pkg` does not exist on PyPI. Remove it or use the correct package.",
+    "checker": "dependencies",
+    "detail": "It may be a private package, or a hallucinated name.",
+    "severity": "warn",
+    "title": "`ghost-pkg` does not exist on PyPI"
+  },
+  {
+    "agent_instruction": "You added the dependency `reqeusts`. Did you mean `requests`? Fix the name or explain why.",
+    "checker": "dependencies",
+    "detail": "Near-miss names of popular packages are a common typosquatting and hallucination pattern.",
+    "severity": "warn",
+    "title": "`reqeusts` looks like a typo of `requests`"
+  },
+  {
+    "checker": "dependencies",
+    "detail": "first released 2 days ago; 0 downloads last month",
+    "severity": "warn",
+    "title": "`reqeusts` is new or rarely used"
+  },
+  {
+    "checker": "dependencies",
+    "detail": "5 downloads last month",
+    "severity": "warn",
+    "title": "`tiny-pkg` is new or rarely used"
+  }
+]

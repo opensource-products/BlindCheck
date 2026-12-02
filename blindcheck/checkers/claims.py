@@ -109,23 +109,25 @@ def parse_transcript(jsonl: str) -> Transcript:
                 elif name in EDIT_TOOLS:
                     t.edit_indexes.append(index)
             elif kind == "tool_result":
-                cmd = by_id.get(str(block.get("tool_use_id", "")))
-                if cmd:
-                    cmd.output = _text_of(block.get("content"))
-                    cmd.is_error = bool(block.get("is_error"))
+                result = by_id.get(str(block.get("tool_use_id", "")))
+                if result:
+                    result.output = _text_of(block.get("content"))
+                    result.is_error = bool(block.get("is_error"))
         if role == "assistant" and texts:
             last_text = "\n".join(texts)
     t.final_message = last_text
     return t
 
 
-def _category(claim: str) -> str:
+def _categories(claim: str) -> list[str]:
+    """Kinds of evidence a claim needs; "All tests pass and ruff is clean" needs both test and lint runs."""
     c = claim.lower()
-    if re.search(r"lint|ruff|flake8|mypy|pyright|type ?check|typing", c):
-        return "lint"
+    cats = []
     if re.search(r"test|pytest|passed|green|suite", c):
-        return "tests"
-    return "general"
+        cats.append("tests")
+    if re.search(r"lint|ruff|flake8|mypy|pyright|type ?check|typing", c):
+        cats.append("lint")
+    return cats or ["general"]
 
 
 def check_claims(llm: LLM, transcript_jsonl: str | None) -> list[Finding]:
@@ -141,15 +143,16 @@ def check_claims(llm: LLM, transcript_jsonl: str | None) -> list[Finding]:
         return []
 
     findings: list[Finding] = []
-    for claim in claims:
-        cat = _category(claim)
+    for claim, cat in ((cl, ct) for cl in claims for ct in _categories(cl)):
         pattern = LINT_CMD if cat == "lint" else TEST_CMD
         relevant = [c for c in t.commands if pattern.search(c.command)] if cat != "general" else t.commands
         label = f"Claim: “{_safe(claim[:140])}”"
         if not relevant:
             findings.append(Finding(
                 checker=CHECKER, severity=Severity.WARN, title=f"{label} — no evidence",
-                detail=f"No {'test' if cat == 'tests' else 'lint' if cat == 'lint' else ''} command was run in the session.".replace("  ", " "),
+                detail={"tests": "No test command was run in the session.",
+                        "lint": "No lint or type-check command was run in the session."}.get(
+                            cat, "No command was run in the session."),
                 agent_instruction=f"You claimed “{claim[:140]}” but never ran the command. Run it and report the real output.",
             ))
             continue

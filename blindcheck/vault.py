@@ -57,7 +57,7 @@ class S3BlobStore:  # pragma: no cover - needs AWS
     """Production store. Requires boto3 and an encrypted bucket."""
 
     def __init__(self, bucket: str, prefix: str = "vault/"):
-        import boto3  # type: ignore[import-not-found]
+        import boto3
 
         self.s3 = boto3.client("s3")
         self.bucket, self.prefix = bucket, prefix

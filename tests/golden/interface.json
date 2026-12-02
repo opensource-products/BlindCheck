@@ -1,0 +1,133 @@
+{
+  "classes": [
+    {
+      "bases": [
+        "Base"
+      ],
+      "decorators": [
+        "dataclasses.dataclass"
+      ],
+      "docstring": "An item.",
+      "fields": [
+        "name: str",
+        "price: float = ..."
+      ],
+      "methods": [
+        {
+          "decorators": [],
+          "docstring": null,
+          "is_async": false,
+          "module": "pkg.api",
+          "qualname": "Item.__init__",
+          "signature": "(self, name)"
+        },
+        {
+          "decorators": [
+            "property"
+          ],
+          "docstring": "Label.",
+          "is_async": false,
+          "module": "pkg.api",
+          "qualname": "Item.label",
+          "signature": "(self) -> str"
+        },
+        {
+          "decorators": [
+            "staticmethod"
+          ],
+          "docstring": null,
+          "is_async": true,
+          "module": "pkg.api",
+          "qualname": "Item.make",
+          "signature": "()"
+        }
+      ],
+      "module": "pkg.api",
+      "name": "Item"
+    }
+  ],
+  "functions": [
+    {
+      "decorators": [],
+      "docstring": "Plain function.\n\nMore text.",
+      "is_async": false,
+      "module": "pkg.api",
+      "qualname": "plain",
+      "signature": "(a, b: int=3, /, c=None, *args, d: str=..., e=FLAG, f=x.y, g=..., **kw) -> list[int]"
+    },
+    {
+      "decorators": [],
+      "docstring": null,
+      "is_async": false,
+      "module": "pkg.api",
+      "qualname": "kwonly",
+      "signature": "(*, flag: bool=True)"
+    },
+    {
+      "decorators": [],
+      "docstring": null,
+      "is_async": true,
+      "module": "pkg.api",
+      "qualname": "coro",
+      "signature": "() -> None"
+    },
+    {
+      "decorators": [],
+      "docstring": null,
+      "is_async": false,
+      "module": "pkg.api",
+      "qualname": "read",
+      "signature": "(id: int)"
+    },
+    {
+      "decorators": [],
+      "docstring": null,
+      "is_async": false,
+      "module": "pkg.api",
+      "qualname": "multi",
+      "signature": "()"
+    },
+    {
+      "decorators": [],
+      "docstring": null,
+      "is_async": false,
+      "module": "pkg.api",
+      "qualname": "default_route",
+      "signature": "()"
+    },
+    {
+      "decorators": [],
+      "docstring": null,
+      "is_async": false,
+      "module": "pkg.api",
+      "qualname": "dynamic_path",
+      "signature": "()"
+    }
+  ],
+  "routes": [
+    {
+      "handler": "read",
+      "method": "GET",
+      "module": "pkg.api",
+      "path": "/items/{id}"
+    },
+    {
+      "handler": "multi",
+      "method": "GET",
+      "module": "pkg.api",
+      "path": "/multi"
+    },
+    {
+      "handler": "multi",
+      "method": "POST",
+      "module": "pkg.api",
+      "path": "/multi"
+    },
+    {
+      "handler": "default_route",
+      "method": "GET",
+      "module": "pkg.api",
+      "path": "/default"
+    }
+  ]
+}
