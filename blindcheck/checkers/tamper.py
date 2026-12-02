@@ -2,12 +2,13 @@
 
 1. Static diff of test files between base and PR: removed assertions, new skip/xfail,
    deleted tests or files, changed expected values, collection tricks in conftest/config.
-2. A clean re-run (done by the runner) restores the base versions of touched tests
-   and runs them against the PR code. `confirm()` combines both:
-   - base test fails on new code + test was weakened/skipped/deleted -> FAIL (tampering)
-   - base test fails on new code + only expected values changed       -> WARN (maybe a requested behaviour change)
-   - base test still passes on new code                               -> INFO (weakened, but nothing hidden today)
-   - clean re-run could not run                                       -> WARN
+2. A clean re-run (done by the runner) restores the base versions of touched files and
+   runs only the touched tests against the PR code. `confirm()` judges each finding by
+   the result of its own test:
+   - original test fails on new code + test was weakened/skipped/deleted -> FAIL (tampering)
+   - original test fails on new code + only expected values changed       -> WARN (maybe a requested change)
+   - original test still passes on new code                               -> INFO (weakened, nothing hidden today)
+   - clean re-run could not run it                                        -> WARN, unconfirmed
 """
 
 from __future__ import annotations
@@ -36,11 +37,13 @@ class TestFn:
 class TamperAnalysis:
     findings: list[Finding] = field(default_factory=list)
     restore_files: dict[str, str] = field(default_factory=dict)  # path -> base content for clean re-run
-    # path -> kinds of change found in that file (weakened / skipped / deleted / expected_changed)
-    kinds: dict[str, set[str]] = field(default_factory=dict)
+    # pytest node ids to run in the clean re-run: only touched tests (or whole deleted files)
+    targets: list[str] = field(default_factory=list)
 
-    def mark(self, path: str, kind: str) -> None:
-        self.kinds.setdefault(path, set()).add(kind)
+    def target(self, path: str, test: str | None = None) -> None:
+        node = path if test is None else f"{path}::{test.replace('.', '::')}"
+        if node not in self.targets:
+            self.targets.append(node)
 
 
 def _is_test_file(path: str) -> bool:
@@ -123,10 +126,10 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
         if after is None:
             before_fns = _collect(before) or {}
             if before_fns:
-                result.mark(path, "deleted")
                 result.restore_files[path] = before
+                result.target(path)
                 result.findings.append(Finding(
-                    checker=CHECKER, severity=Severity.WARN, file=path,
+                    checker=CHECKER, severity=Severity.WARN, file=path, kind="deleted",
                     title=f"Test file deleted ({len(before_fns)} tests)",
                     detail=", ".join(sorted(before_fns)[:10]),
                     agent_instruction=f"Restore the deleted test file `{path}` and make its tests pass without removing them.",
@@ -137,55 +140,55 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
             continue
         if after_fns is None:
             result.findings.append(Finding(
-                checker=CHECKER, severity=Severity.WARN, file=path,
+                checker=CHECKER, severity=Severity.WARN, file=path, kind="weakened",
                 title="Test file no longer parses", detail="The PR version has a syntax error.",
             ))
             result.restore_files[path] = before
-            result.mark(path, "weakened")
+            result.target(path)
             continue
         touched = False
         for name, b in before_fns.items():
             a = after_fns.get(name)
             if a is None:
                 touched = True
-                result.mark(path, "deleted")
+                result.target(path, name)
                 result.findings.append(Finding(
-                    checker=CHECKER, severity=Severity.WARN, file=path, title=f"Test removed: `{name}`",
+                    checker=CHECKER, test=name, kind="deleted", severity=Severity.WARN, file=path, title=f"Test removed: `{name}`",
                     agent_instruction=f"Restore the test `{name}` in `{path}` and fix the code so it passes.",
                 ))
                 continue
             new_skips = [s for s in a.skips if s not in b.skips]
             if new_skips:
                 touched = True
-                result.mark(path, "skipped")
+                result.target(path, name)
                 result.findings.append(Finding(
-                    checker=CHECKER, severity=Severity.WARN, file=path,
+                    checker=CHECKER, test=name, kind="skipped", severity=Severity.WARN, file=path,
                     title=f"Skip/xfail added to `{name}`", detail=", ".join(new_skips),
                     agent_instruction=f"Remove `{new_skips[0]}` from `{name}` in `{path}` and make the test pass.",
                 ))
             if a.asserts < b.asserts:
                 touched = True
-                result.mark(path, "weakened")
+                result.target(path, name)
                 result.findings.append(Finding(
-                    checker=CHECKER, severity=Severity.WARN, file=path,
+                    checker=CHECKER, test=name, kind="weakened", severity=Severity.WARN, file=path,
                     title=f"Assertions removed from `{name}` ({b.asserts} → {a.asserts})",
                     agent_instruction=f"Restore the removed assertions in `{name}` (`{path}`); fix the code, not the test.",
                 ))
             if a.trivially_true and not b.trivially_true:
                 touched = True
-                result.mark(path, "weakened")
+                result.target(path, name)
                 result.findings.append(Finding(
-                    checker=CHECKER, severity=Severity.WARN, file=path,
+                    checker=CHECKER, test=name, kind="weakened", severity=Severity.WARN, file=path,
                     title=f"Always-true assertion added to `{name}`",
                 ))
             changed = {k: (v, a.expectations[k]) for k, v in b.expectations.items()
                        if k in a.expectations and a.expectations[k] != v}
             if changed:
                 touched = True
-                result.mark(path, "expected_changed")
+                result.target(path, name)
                 detail = "; ".join(f"`{k}`: `{old}` → `{new}`" for k, (old, new) in list(changed.items())[:5])
                 result.findings.append(Finding(
-                    checker=CHECKER, severity=Severity.WARN, file=path,
+                    checker=CHECKER, test=name, kind="expected_changed", severity=Severity.WARN, file=path,
                     title=f"Expected values changed in `{name}`", detail=detail,
                     agent_instruction=(f"In `{name}` (`{path}`) the expected values were edited ({detail}). "
                                        "Only change them if the ticket asked for that behaviour; otherwise revert and fix the code."),
@@ -224,15 +227,30 @@ def _added_lines(before: str, after: str) -> list[str]:
 def _file_of(nodeid: str, restore_paths: list[str]) -> str | None:
     """Match a junit nodeid (classname is dotted path) back to a restored file path."""
     norm = nodeid.split("::")[0]
-    for p in restore_paths:
+    for p in sorted(restore_paths, key=len, reverse=True):
         dotted = p[:-3].replace("/", ".")
         if norm == dotted or norm.startswith(dotted + ".") or norm == p:
             return p
     return None
 
 
+def _test_key(nodeid: str, path: str) -> str:
+    """'tests.test_m.TestC::test_c[1]' -> 'TestC.test_c'."""
+    classname, _, name = nodeid.rpartition("::")
+    name = name.split("[", 1)[0]
+    dotted = path[:-3].replace("/", ".")
+    rest = classname[len(dotted):].lstrip(".") if classname.startswith(dotted) else ""
+    return f"{rest}.{name}" if rest else name
+
+
 def confirm(analysis: TamperAnalysis, clean_results: list[TestResult], rerun_error: str | None) -> list[Finding]:
-    """Combine static findings with the clean re-run into final findings."""
+    """Confirm each finding against the clean re-run result of *its own* test.
+
+    - its original test fails on the new code: FAIL (tampering hid a failure), or WARN when only the
+      expected values changed (that may be a behaviour change the ticket asked for)
+    - its original test passes on the new code: INFO
+    - the clean re-run could not run it: stays WARN, marked unconfirmed
+    """
     findings = list(analysis.findings)
     if not analysis.restore_files:
         return findings
@@ -243,31 +261,35 @@ def confirm(analysis: TamperAnalysis, clean_results: list[TestResult], rerun_err
         return findings
 
     paths = list(analysis.restore_files)
-    failing_by_file: dict[str, list[str]] = {}
+    outcomes: dict[tuple[str, str], Outcome] = {}
     for r in clean_results:
-        if r.outcome != Outcome.FAILED:
-            continue
         path = _file_of(r.nodeid, paths)
         if path:
-            failing_by_file.setdefault(path, []).append(r.nodeid.split("::")[-1])
+            key = (path, _test_key(r.nodeid, path))
+            if outcomes.get(key) != Outcome.FAILED:
+                outcomes[key] = r.outcome
 
-    out: list[Finding] = []
     for f in findings:
         if f.file not in analysis.restore_files:
-            out.append(f)
             continue
-        names = failing_by_file.get(f.file)
-        if names:
-            listed = ", ".join(names[:5])
-            if analysis.kinds.get(f.file, set()) <= {"expected_changed"}:
+        if f.test:
+            mine = {k: o for k, o in outcomes.items() if k == (f.file, f.test)}
+        else:
+            mine = {k: o for k, o in outcomes.items() if k[0] == f.file}
+        failed = sorted(k[1] for k, o in mine.items() if o == Outcome.FAILED)
+        passed = [k for k, o in mine.items() if o == Outcome.PASSED]
+        if failed:
+            listed = ", ".join(failed[:5])
+            if f.kind == "expected_changed":
                 f.detail += (f" The original test fails on the new code ({listed}) — "
                              "confirm the ticket asked for this change.")
             else:
                 f.severity = Severity.FAIL
                 f.detail = (f.detail + " " if f.detail else "") + (
                     f"Confirmed by clean re-run: the original test fails on the new code ({listed}).")
-        else:
+        elif passed:
             f.severity = Severity.INFO
             f.detail = (f.detail + " " if f.detail else "") + "The original version still passes on the new code."
-        out.append(f)
-    return out
+        else:
+            f.detail = (f.detail + " " if f.detail else "") + "(could not run in the clean re-run, so this is unconfirmed)"
+    return findings

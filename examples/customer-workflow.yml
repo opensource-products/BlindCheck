@@ -2,7 +2,7 @@
 name: Blindcheck
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]   # "edited": linking "Fixes #N" after opening
 
 permissions:
   contents: read

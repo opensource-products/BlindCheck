@@ -130,9 +130,12 @@ def verify_token(token: str, settings: Settings | None = None) -> dict:
     except ValueError as exc:
         raise VaultError("malformed token") from exc
     expected = _b64(hmac.new(settings.token_secret.encode(), payload.encode(), hashlib.sha256).digest())
-    if not hmac.compare_digest(sig, expected):
+    if not hmac.compare_digest(sig.encode("utf-8", "replace"), expected.encode()):
         raise VaultError("bad token signature")
-    claims = json.loads(_unb64(payload))
+    try:
+        claims = json.loads(_unb64(payload))
+    except ValueError as exc:
+        raise VaultError("malformed token") from exc
     if claims.get("exp", 0) < time.time():
         raise VaultError("token expired")
     return claims

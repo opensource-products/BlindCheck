@@ -83,18 +83,24 @@ checker query PyPI.
    - `GITHUB_PRIVATE_KEY` (the PEM with `\n` escapes)
    - `GITHUB_WEBHOOK_SECRET`
    - `BLINDCHECK_VAULT_KEY` (from `blindcheck gen-key`)
-   - `BLINDCHECK_TOKEN_SECRET`
+   - `BLINDCHECK_TOKEN_SECRET` (32+ random characters)
    - `ANTHROPIC_API_KEY`
+
+   The server refuses to start while these secrets are missing or left at their defaults. For a quick local
+   trial only, `BLINDCHECK_DEV=1` relaxes that.
 4. **Install the App** on a test repository that has a Python project with pytest.
 5. **Add the workflow.** Copy `examples/customer-workflow.yml` to `.github/workflows/blindcheck.yml` in the
    test repo and set `server:` to your URL.
 6. **Optional: claim checking.** Copy `hooks/upload_transcript.py` into the repo, register it as a Claude Code
-   `Stop` hook (instructions are in the file), and set `BLINDCHECK_URL` and `BLINDCHECK_API_KEY`
-   (= `BLINDCHECK_RUNNER_API_KEY`) on the developer's machine.
+   `Stop` hook (instructions are in the file), and set `BLINDCHECK_URL` and `BLINDCHECK_TRANSCRIPT_KEY`
+   (= the server's `BLINDCHECK_TRANSCRIPT_API_KEY`) on the developer's machine. That key can only upload
+   transcripts. Never put `BLINDCHECK_RUNNER_API_KEY` on a machine where the agent runs: it would let the
+   agent read the hidden tests.
 7. **Try it:**
    - Open an issue with acceptance criteria and add the **`verify`** label. Blindcheck comments with the
      requirements and any questions.
-   - Reply `/confirm`, or answer the questions (`R2: ...`) first.
+   - Reply `/confirm`, or answer the questions (`R2: ...`) first. Only repository owners, members and
+     collaborators can do this.
    - Let Claude Code implement it on a branch. Open a PR that says `Fixes #<issue>`.
    - The **Blindcheck** check runs, the Action runs the hidden tests, and the verdict appears as a PR comment.
      Push again and it re-runs.

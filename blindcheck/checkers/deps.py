@@ -120,8 +120,11 @@ def damerau_levenshtein(a: str, b: str) -> int:
     return d[len(a)][len(b)]
 
 
+MIN_TYPO_LENGTH = 5  # short names (rq/arq, yq) are too close to each other to judge
+
+
 def near_typo(name: str, popular: set[str]) -> str | None:
-    if name in popular:
+    if name in popular or len(name) < MIN_TYPO_LENGTH:
         return None
     limit = 1 if len(name) < 8 else 2
     best = None
@@ -176,6 +179,11 @@ class PyPIClient:
         return PackageInfo(exists=True, first_release=first, monthly_downloads=downloads)
 
 
+def _established(info: PackageInfo) -> bool:
+    old = info.first_release is not None and (datetime.now(UTC) - info.first_release).days > 365
+    return old and (info.monthly_downloads or 0) >= 100_000
+
+
 def check_dependencies(
     base_files: dict[str, str], pr_files: dict[str, str], pypi: PyPIClient | None = None, offline: bool = False
 ) -> list[Finding]:
@@ -184,8 +192,12 @@ def check_dependencies(
         return []
     popular = popular_packages()
     findings: list[Finding] = []
+    pypi = pypi or (None if offline else PyPIClient())
     for name in added:
+        info = None if (offline or name in popular or pypi is None) else pypi.lookup(name)
         typo = near_typo(name, popular)
+        if typo and info and info.exists and _established(info):
+            typo = None  # an old, widely used package is not a typosquat (e.g. httpx2, pyaml)
         if typo:
             findings.append(Finding(
                 checker=CHECKER, severity=Severity.WARN, title=f"`{name}` looks like a typo of `{typo}`",
@@ -194,7 +206,6 @@ def check_dependencies(
             ))
         if offline or name in popular:
             continue
-        info = (pypi or PyPIClient()).lookup(name)
         if info is None:
             findings.append(Finding(checker=CHECKER, severity=Severity.INFO,
                                     title=f"Could not check `{name}` on PyPI"))

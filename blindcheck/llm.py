@@ -73,7 +73,9 @@ undocumented details such as exact error messages - a wrong guess is a false ala
 are the worst outcome.
 - If a requirement cannot be tested through the interface, leave it out and explain in \
 skipped_requirements.
-- Tests must be self-contained: no network, no real databases, use tmp_path for files."""
+- Tests must be self-contained: no network, no real databases, use tmp_path for files.
+- For async functions write a normal (sync) test and call them with asyncio.run(...).
+- Use only the signatures shown; do not guess constructor arguments or attributes that are not listed."""
 
 CLAIMS_SYSTEM = """Extract every factual claim a coding agent makes about verification in its final \
 message: tests passing, lint or type checks passing, things it says it ran or checked. Return each claim \
@@ -82,6 +84,18 @@ as a short quote or paraphrase. Ignore descriptions of what the code does."""
 
 class ClaimList(BaseModel):
     claims: list[str]
+
+
+class SkippedRequirement(BaseModel):
+    requirement_id: str
+    reason: str
+
+
+class LLMSuite(BaseModel):
+    """Wire format for test generation (structured outputs cannot express dict[str, str])."""
+
+    tests: list[GeneratedTest]
+    skipped: list[SkippedRequirement] = []
 
 
 # =========================================================================== Anthropic
@@ -97,10 +111,16 @@ class AnthropicLLM:
         self.client = client or anthropic.Anthropic()
 
     def _parse(self, model: str, system: str, user: str, schema: type[BaseModel], max_tokens: int = 16000):
+        """One structured call, with a fallback model on refusal, unusable output or model outage.
+
+        max_tokens stays at or below 16000: larger values need streaming in the SDK.
+        Every failure becomes LLMError, which callers turn into "could not verify".
+        """
         import anthropic
+        from pydantic import ValidationError
 
         last_error: Exception | None = None
-        for candidate in (model, self.settings.model_fallback):
+        for candidate in dict.fromkeys((model, self.settings.model_fallback)):
             try:
                 response = self.client.messages.parse(
                     model=candidate,
@@ -109,22 +129,24 @@ class AnthropicLLM:
                     messages=[{"role": "user", "content": user}],
                     output_format=schema,
                 )
+            except (ValidationError, ValueError) as exc:
+                # A refusal or truncated answer surfaces here: the SDK validates before we see stop_reason.
+                log.warning("model %s returned unusable output: %s", candidate, type(exc).__name__)
+                last_error = LLMError(f"{candidate} returned no usable structured output")
+                continue
             except anthropic.RateLimitError as exc:
                 raise LLMError(f"Claude rate limited: {exc}") from exc
             except anthropic.APIStatusError as exc:
+                if exc.status_code in (404, 529) or exc.status_code >= 500:
+                    last_error = LLMError(f"{candidate} unavailable ({exc.status_code})")
+                    continue
                 raise LLMError(f"Claude API error {exc.status_code}: {exc.message}") from exc
-            except anthropic.APIConnectionError as exc:
+            except anthropic.APIError as exc:
                 raise LLMError(f"Could not reach Claude: {exc}") from exc
-            if response.stop_reason == "refusal":
-                log.warning("model %s declined; trying fallback", candidate)
-                last_error = LLMError(f"{candidate} declined the request")
+            if response.stop_reason in ("refusal", "max_tokens") or response.parsed_output is None:
+                last_error = LLMError(f"{candidate} stopped with {response.stop_reason}")
                 continue
-            if response.stop_reason == "max_tokens":
-                raise LLMError("Claude response was cut off (max_tokens)")
-            parsed = response.parsed_output
-            if parsed is None:
-                raise LLMError("Claude returned no structured output")
-            return parsed
+            return response.parsed_output
         raise last_error or LLMError("no model produced output")
 
     def interpret(self, title, body, previous=None, answers=None):
@@ -146,7 +168,8 @@ class AnthropicLLM:
                 "\n\n<previous_attempt_problems>\nYour previous tests were rejected for these reasons. "
                 f"Fix them.\n{feedback}\n</previous_attempt_problems>"
             )
-        return self._parse(self.settings.model_testgen, TESTGEN_SYSTEM, user, GeneratedSuite, 32000)
+        out = self._parse(self.settings.model_testgen, TESTGEN_SYSTEM, user, LLMSuite, 16000)
+        return GeneratedSuite(tests=out.tests, skipped_requirements={s.requirement_id: s.reason for s in out.skipped})
 
     def extract_claims(self, final_message):
         if not final_message.strip():

@@ -99,6 +99,16 @@ def _doc(node: ast.AST) -> str | None:
     return doc.strip()[:500]
 
 
+def _decorator_names(node) -> list[str]:
+    """Decorator names only (`property`, `dataclass(frozen=True)` -> `dataclass`); no arguments' values."""
+    names = []
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if isinstance(target, (ast.Name, ast.Attribute)):
+            names.append(ast.unparse(target))
+    return names
+
+
 def _routes_from_decorators(fn: ast.FunctionDef | ast.AsyncFunctionDef, module: str) -> list[Route]:
     routes = []
     for dec in fn.decorator_list:
@@ -138,11 +148,17 @@ def extract_from_source(source: str, module: str) -> PublicInterface:
                     signature=_signature(node.args, node.returns),
                     docstring=_doc(node),
                     is_async=isinstance(node, ast.AsyncFunctionDef),
+                    decorators=[d for d in _decorator_names(node) if d.split(".")[-1] not in HTTP_METHODS],
                 )
             )
         elif isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
             methods = []
+            fields = []
             for item in node.body:
+                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) \
+                        and not item.target.id.startswith("_"):
+                    has_default = " = ..." if item.value is not None else ""
+                    fields.append(f"{item.target.id}: {ast.unparse(item.annotation)}{has_default}")
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     if item.name.startswith("_") and item.name != "__init__":
                         continue
@@ -153,6 +169,7 @@ def extract_from_source(source: str, module: str) -> PublicInterface:
                             signature=_signature(item.args, item.returns),
                             docstring=_doc(item),
                             is_async=isinstance(item, ast.AsyncFunctionDef),
+                            decorators=_decorator_names(item),
                         )
                     )
             iface.classes.append(
@@ -162,6 +179,8 @@ def extract_from_source(source: str, module: str) -> PublicInterface:
                     bases=[ast.unparse(b) for b in node.bases],
                     methods=methods,
                     docstring=_doc(node),
+                    decorators=_decorator_names(node),
+                    fields=fields,
                 )
             )
     return iface

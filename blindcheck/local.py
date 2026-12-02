@@ -125,7 +125,7 @@ def evaluate_case(case: str | Path, llm: LLM | None = None, mode: str = "auto", 
     report = runner.run_hidden_tests(pr_dir, suite, timeout_s=settings.test_timeout_s)
     if analysis.restore_files:
         report.clean_rerun, report.clean_rerun_error = runner.clean_rerun(
-            pr_dir, analysis.restore_files, timeout_s=settings.test_timeout_s)
+            pr_dir, analysis.restore_files, timeout_s=settings.test_timeout_s, targets=analysis.targets)
 
     transcript_file = case / "transcript.jsonl"
     transcript = transcript_file.read_text(encoding="utf-8") if transcript_file.exists() else None

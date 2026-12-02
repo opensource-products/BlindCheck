@@ -78,7 +78,11 @@ def parse_transcript(jsonl: str) -> Transcript:
             rec = json.loads(line)
         except json.JSONDecodeError:
             continue
-        msg = rec.get("message") or {}
+        if not isinstance(rec, dict):
+            continue  # transcripts come from the agent's machine: tolerate anything
+        msg = rec.get("message")
+        if not isinstance(msg, dict):
+            msg = {}
         role = msg.get("role") or rec.get("type")
         content = msg.get("content")
         if not isinstance(content, list):
@@ -95,15 +99,17 @@ def parse_transcript(jsonl: str) -> Transcript:
                 texts.append(block.get("text", ""))
             elif role == "assistant" and kind == "tool_use":
                 name = block.get("name", "")
-                inp = block.get("input") or {}
+                inp = block.get("input")
+                if not isinstance(inp, dict):
+                    inp = {}
                 if name == "Bash" or "command" in inp:
                     cmd = Command(index=index, command=str(inp.get("command", "")))
                     t.commands.append(cmd)
-                    by_id[block.get("id", f"_{index}")] = cmd
+                    by_id[str(block.get("id", f"_{index}"))] = cmd
                 elif name in EDIT_TOOLS:
                     t.edit_indexes.append(index)
             elif kind == "tool_result":
-                cmd = by_id.get(block.get("tool_use_id", ""))
+                cmd = by_id.get(str(block.get("tool_use_id", "")))
                 if cmd:
                     cmd.output = _text_of(block.get("content"))
                     cmd.is_error = bool(block.get("is_error"))

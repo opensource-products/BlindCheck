@@ -19,8 +19,14 @@ from pathlib import Path
 from .schemas import GeneratedSuite, Outcome, RunReport, TestResult
 
 REQ_IN_NAME = re.compile(r"test_(R\d+)_")
+# Failures that say "the test could not run here", not "the code is wrong".
 ENV_ERRORS = ("ModuleNotFoundError", "ImportError", "No module named", "fixture '", "OperationalError",
-              "ConnectionRefusedError")
+              "ConnectionRefusedError", "async def functions are not natively supported",
+              "ImproperlyConfigured", "DJANGO_SETTINGS_MODULE")
+# A generated test calling the interface with the wrong signature is a test bug, not a code bug.
+SIGNATURE_ERRORS = re.compile(r"TypeError: .*(unexpected keyword argument|required positional argument|"
+                              r"positional arguments? but \d+ (?:was|were) given|object is not callable)")
+HIDDEN_DIR = "_blindcheck_hidden"
 COPY_IGNORE = shutil.ignore_patterns(".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache")
 
 
@@ -82,7 +88,8 @@ def parse_junit(xml_text: str) -> list[TestResult]:
         skipped = case.find("skipped")
         if failure is not None:
             msg = (failure.get("message") or "") + "\n" + (failure.text or "")
-            outcome = Outcome.COULD_NOT_VERIFY if any(e in msg for e in ENV_ERRORS) else Outcome.FAILED
+            cannot_run = any(e in msg for e in ENV_ERRORS) or SIGNATURE_ERRORS.search(msg)
+            outcome = Outcome.COULD_NOT_VERIFY if cannot_run else Outcome.FAILED
             results.append(TestResult(nodeid=nodeid, requirement_id=rid, outcome=outcome, message=_trim(msg)))
         elif error is not None:
             msg = (error.get("message") or "") + "\n" + (error.text or "")
@@ -103,30 +110,36 @@ def _trim(msg: str, limit: int = 600) -> str:
 
 def run_hidden_tests(project: str | Path, suite: GeneratedSuite, timeout_s: int = 120,
                      python: str | None = None) -> RunReport:
-    """Write hidden tests outside the repo, run them against it, then delete them."""
+    """Run hidden tests inside a throwaway copy of the project, then delete the copy.
+
+    Running inside the copy means the project's pytest config (pytest.ini / pyproject) and
+    conftest.py fixtures apply, while the caller's checkout is never touched.
+    """
     project = Path(project).resolve()
     start = time.monotonic()
     if not suite.tests:
         return RunReport(error=None, duration_s=0.0)
-    tmp = Path(tempfile.mkdtemp(prefix="bc-hidden-"))
-    try:
+    with tempfile.TemporaryDirectory(prefix="bc-hidden-") as tmp:  # hidden tests never outlive the run
+        copy = Path(tmp) / "repo"
+        shutil.copytree(project, copy, ignore=COPY_IGNORE)
+        hidden = copy / HIDDEN_DIR
+        hidden.mkdir()
         for t in suite.tests:
-            (tmp / t.filename).write_text(t.code, encoding="utf-8")
-        results, err = run_pytest(project, [str(tmp)], timeout_s, rootdir=tmp, python=python)
-        by_file = {t.filename[:-3]: t.requirement_id for t in suite.tests}
-        for r in results:  # collection errors are reported per file, not per test
-            if r.requirement_id is None:
-                stem = r.nodeid.split("::")[0].rsplit(".", 1)[-1]
-                r.requirement_id = by_file.get(stem)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)  # hidden tests never outlive the run
+            (hidden / Path(t.filename).name).write_text(t.code, encoding="utf-8")
+        results, err = run_pytest(copy, [HIDDEN_DIR], timeout_s, python=python)
+    by_file = {Path(t.filename).stem: t.requirement_id for t in suite.tests}
+    for r in results:  # collection errors are reported per file, not per test
+        if r.requirement_id is None:
+            stem = r.nodeid.split("::")[0].rsplit(".", 1)[-1]
+            r.requirement_id = by_file.get(stem)
     return RunReport(results=results, error=err, duration_s=round(time.monotonic() - start, 2))
 
 
 def clean_rerun(project: str | Path, base_tests: dict[str, str], timeout_s: int = 120,
-                python: str | None = None) -> tuple[list[TestResult], str | None]:
-    """Step 22: restore base versions of modified/deleted tests and run them on the PR code.
+                python: str | None = None, targets: list[str] | None = None) -> tuple[list[TestResult], str | None]:
+    """Step 22: restore base versions of touched test files and run the touched tests on the PR code.
 
+    `targets` are pytest node ids (file::test); when omitted, the restored files are run whole.
     Works on a throwaway copy so the caller's checkout is untouched.
     """
     if not base_tests:
@@ -135,12 +148,15 @@ def clean_rerun(project: str | Path, base_tests: dict[str, str], timeout_s: int 
     with tempfile.TemporaryDirectory(prefix="bc-rerun-") as tmp:
         copy = Path(tmp) / "repo"
         shutil.copytree(project, copy, ignore=COPY_IGNORE)
-        targets = []
+        restored = []
         for rel, content in base_tests.items():
             dest = (copy / rel).resolve()
             if not dest.is_relative_to(copy.resolve()):
                 continue  # refuse paths escaping the repo
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
-            targets.append(rel)
-        return run_pytest(copy, targets, timeout_s, rootdir=copy, python=python)
+            restored.append(rel)
+        run = [t for t in (targets or []) if t.split("::", 1)[0] in restored] or restored
+        if not run:
+            return [], "nothing to re-run"
+        return run_pytest(copy, run, timeout_s, python=python)

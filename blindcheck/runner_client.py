@@ -67,6 +67,7 @@ def run(server: str, repo: str, pr_number: int, head_sha: str, project: str = ".
     data = r.json()
     suite = GeneratedSuite.model_validate(data["suite"])
     restore = data.get("restore_files") or {}
+    targets = data.get("restore_targets") or None
     del data
 
     echo(f"Running {len(suite.tests)} hidden test file(s)…")
@@ -74,9 +75,14 @@ def run(server: str, repo: str, pr_number: int, head_sha: str, project: str = ".
     if restore:
         echo(f"Clean re-run of {len(restore)} original test file(s)…")
         report.clean_rerun, report.clean_rerun_error = runner.clean_rerun(project, restore, timeout_s=timeout_s,
-                                                                         python=python)
+                                                                         python=python, targets=targets)
     del suite, restore
 
+    # The runs may have outlasted the short-lived token: fetch a fresh one before reporting.
+    r = http.post(f"{server}/api/runner/manifest", json={"repo": repo, "pr_number": pr_number, "head_sha": head_sha},
+                  headers={"Authorization": f"Bearer {auth}"})
+    if r.status_code < 400 and r.json().get("token"):
+        token = r.json()["token"]
     r = http.post(f"{server}/api/runner/results", json=report.model_dump(mode="json"),
                   headers={"Authorization": f"Bearer {token}"})
     if r.status_code >= 400:

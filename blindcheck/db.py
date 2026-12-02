@@ -8,7 +8,17 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text, UniqueConstraint, create_engine, select
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    select,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .config import get_settings
@@ -27,7 +37,7 @@ class Ticket(Base):
     __table_args__ = (UniqueConstraint("repo", "issue_number"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    installation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    installation_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     repo: Mapped[str] = mapped_column(String(200), index=True)
     issue_number: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(Text, default="")
@@ -35,7 +45,7 @@ class Ticket(Base):
     # draft -> awaiting_confirmation -> locked
     status: Mapped[str] = mapped_column(String(32), default="draft")
     interpretation: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    comment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    comment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     locked_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -47,7 +57,7 @@ class Verification(Base):
     __table_args__ = (UniqueConstraint("repo", "pr_number", "head_sha"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    installation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    installation_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     repo: Mapped[str] = mapped_column(String(200), index=True)
     pr_number: Mapped[int] = mapped_column(Integer)
     head_sha: Mapped[str] = mapped_column(String(64))
@@ -58,7 +68,7 @@ class Verification(Base):
     status: Mapped[str] = mapped_column(String(32), default="generating")
     interface_hash: Mapped[str] = mapped_column(String(32), default="")
     vault_key: Mapped[str] = mapped_column(String(300), default="")
-    check_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    check_run_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     tamper: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # static analysis + restore files
     dependency_findings: Mapped[list | None] = mapped_column(JSON, nullable=True)
     skipped_requirements: Mapped[dict | None] = mapped_column(JSON, nullable=True)

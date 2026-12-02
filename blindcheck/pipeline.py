@@ -26,7 +26,16 @@ from .interpreter import (
     render_requirements_comment,
 )
 from .llm import LLM, LLMError, get_llm
-from .schemas import Finding, GeneratedSuite, Interpretation, Requirement, RunReport, Status, Verdict
+from .schemas import (
+    Finding,
+    GeneratedSuite,
+    Interpretation,
+    Requirement,
+    RunReport,
+    Severity,
+    Status,
+    Verdict,
+)
 from .testgen import build_context, generate_tests
 from .vault import Vault, VaultError
 from .verdict import LABEL, VERDICT_MARKER, build_verdict, check_conclusion
@@ -34,7 +43,8 @@ from .verdict import LABEL, VERDICT_MARKER, build_verdict, check_conclusion
 log = logging.getLogger("blindcheck.pipeline")
 
 LINK = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)", re.IGNORECASE)
-BRANCH_LINK = re.compile(r"(?:^|/)(?:(?:issue|gh|ticket)[-_]?)?(\d+)(?:[-_]|$)", re.IGNORECASE)
+# "issue-12-x", "gh-12", "fix/12-slugify", "feature/12" (a bare leading number like "2024-cleanup" is not a link)
+BRANCH_LINK = re.compile(r"(?:(?:^|/)(?:issue|gh|ticket)[-_]?|/)(\d+)(?:[-_]|$)", re.IGNORECASE)
 
 
 # =========================================================================== pure helpers
@@ -76,16 +86,21 @@ def static_checks(base_files: dict[str, str], head_files: dict[str, str], offlin
 
 def finalize(llm: LLM, requirements: list[Requirement], suite: GeneratedSuite | None, report: RunReport | None,
              analysis: tamper_checker.TamperAnalysis, dep_findings: list[Finding], transcript: str | None,
-             ticket_ref: str = "") -> Verdict:
+             ticket_ref: str = "", head_sha: str = "") -> Verdict:
     rerun_error = None
     if report is None:
         rerun_error = "hidden tests did not run"
     elif report.clean_rerun_error or not report.clean_rerun:
         rerun_error = report.clean_rerun_error or "clean re-run did not run"
     findings = tamper_checker.confirm(analysis, report.clean_rerun if report else [], rerun_error)
-    findings += claims_checker.check_claims(llm, transcript)
+    try:
+        findings += claims_checker.check_claims(llm, transcript)
+    except Exception as exc:  # an odd transcript must never block the verdict
+        log.exception("claim checking failed")
+        findings.append(Finding(checker="claims", severity=Severity.INFO, title="Claim checking failed",
+                                detail=type(exc).__name__))
     findings += dep_findings
-    return build_verdict(requirements, suite, report, findings, ticket_ref)
+    return build_verdict(requirements, suite, report, findings, ticket_ref, head_sha=head_sha)
 
 
 def requirements_of(ticket: db.Ticket) -> list[Requirement]:
@@ -94,7 +109,7 @@ def requirements_of(ticket: db.Ticket) -> list[Requirement]:
 
 def analysis_to_json(a: tamper_checker.TamperAnalysis) -> dict:
     return {"findings": [f.model_dump(mode="json") for f in a.findings], "restore_files": a.restore_files,
-            "kinds": {k: sorted(v) for k, v in a.kinds.items()}}
+            "targets": a.targets}
 
 
 def analysis_from_json(d: dict | None) -> tamper_checker.TamperAnalysis:
@@ -102,7 +117,7 @@ def analysis_from_json(d: dict | None) -> tamper_checker.TamperAnalysis:
     return tamper_checker.TamperAnalysis(
         findings=[Finding.model_validate(f) for f in d.get("findings", [])],
         restore_files=d.get("restore_files", {}),
-        kinds={k: set(v) for k, v in d.get("kinds", {}).items()},
+        targets=d.get("targets", []),
     )
 
 
@@ -179,10 +194,15 @@ def handle_issue_edited(repo: str, number: int, title: str, body: str, installat
     handle_issue_labeled(repo, number, title, body, installation_id)
 
 
+TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
 def handle_issue_comment(repo: str, number: int, comment: str, author: str,
-                         installation_id: int | None = None) -> None:
+                         installation_id: int | None = None, association: str = "") -> None:
     if VERDICT_MARKER in comment or REQUIREMENTS_MARKER in comment:
         return  # our own comment
+    if association.upper() not in TRUSTED_ASSOCIATIONS:
+        return  # only maintainers may answer questions or lock the contract
     gh = github_for(installation_id)
     with db.session_scope() as s:
         ticket = db.get_ticket(s, repo, number)
@@ -223,19 +243,22 @@ def handle_pull_request(repo: str, pr_number: int, head_sha: str, base_sha: str,
         if ticket is None:
             return None
         if ticket.status != "locked":
-            rid = gh.create_check_run(repo, head_sha, "completed", "Requirements not confirmed",
-                                      f"Confirm the requirements on #{issue} with `/confirm` first.")
-            gh.update_check_run(repo, rid, "completed", "Requirements not confirmed",
-                                f"Confirm the requirements on #{issue} with `/confirm` first.", conclusion="neutral")
+            gh.create_check_run(repo, head_sha, "completed", "Requirements not confirmed",
+                                f"Confirm the requirements on #{issue} with `/confirm`, then push again.",
+                                conclusion="neutral")
             return None
         requirements = requirements_of(ticket)
         existing = s.scalar(select(db.Verification).where(
             db.Verification.repo == repo, db.Verification.pr_number == pr_number,
             db.Verification.head_sha == head_sha))
-        if existing:
+        if existing and not _retryable(existing):
             return existing.id
+        if existing:  # errored or stuck: start over for this commit
+            s.delete(existing)
+            s.flush()
         previous = s.scalar(select(db.Verification).where(
             db.Verification.repo == repo, db.Verification.pr_number == pr_number,
+            db.Verification.ticket_id == ticket.id,
             db.Verification.status.in_(("ready", "completed"))).order_by(db.Verification.id.desc()).limit(1))
         prev_hash, prev_key, prev_skipped = (
             (previous.interface_hash, previous.vault_key, previous.skipped_requirements) if previous else ("", "", None))
@@ -256,17 +279,21 @@ def handle_pull_request(repo: str, pr_number: int, head_sha: str, base_sha: str,
             root = write_tree(head_files, Path(tmp))
             iface = extract_interface(root)
             ihash = interface_hash(iface)
+            key = ""
             if prev_key and prev_hash == ihash:
-                key, skipped = prev_key, prev_skipped or {}
-                vault.get_suite(key)  # make sure it still exists
-            else:
+                try:
+                    vault.get_suite(prev_key)  # make sure it still exists and decrypts
+                    key, skipped = prev_key, prev_skipped or {}
+                except VaultError:
+                    log.warning("vaulted tests %s unusable; regenerating", prev_key)
+            if not key:
                 _, suite = prepare_tests(llm(), requirements, root, settings)
                 key = Vault.key_for(repo, pr_number, ihash)
                 vault.put_suite(key, suite)
                 skipped = suite.skipped_requirements
         analysis, dep_findings = static_checks(base_files, head_files, offline=settings.offline)
         del head_files, base_files  # customer code is not kept
-    except (LLMError, VaultError, OSError, RuntimeError) as exc:
+    except Exception as exc:  # never leave a check run spinning
         log.exception("preparing verification %s failed", vid)
         _fail_verification(vid, gh, repo, check_run_id, f"Could not prepare hidden tests: {exc}")
         return vid
@@ -281,6 +308,18 @@ def handle_pull_request(repo: str, pr_number: int, head_sha: str, base_sha: str,
     gh.update_check_run(repo, check_run_id, "in_progress", "Waiting for the Blindcheck runner",
                         "Hidden tests are ready. The Blindcheck GitHub Action will fetch and run them.")
     return vid
+
+
+STUCK_AFTER_S = 15 * 60
+
+
+def _retryable(v: db.Verification) -> bool:
+    if v.status == "error":
+        return True
+    if v.status == "generating" and v.updated_at is not None:
+        updated = v.updated_at if v.updated_at.tzinfo else v.updated_at.replace(tzinfo=db.utcnow().tzinfo)
+        return (db.utcnow() - updated).total_seconds() > STUCK_AFTER_S
+    return False
 
 
 def _fail_verification(vid: int, gh: GitHubAPI, repo: str, check_run_id: int | None, message: str) -> None:
@@ -318,13 +357,14 @@ def runner_manifest(repo: str, pr_number: int, head_sha: str) -> dict:
         }
 
 
-def runner_tests(verification_id: int) -> tuple[GeneratedSuite, dict[str, str]]:
+def runner_tests(verification_id: int) -> tuple[GeneratedSuite, dict[str, str], list[str]]:
     with db.session_scope() as s:
         v = s.get(db.Verification, verification_id)
         if v is None or not v.vault_key:
             raise VaultError("verification has no tests")
-        key, restore = v.vault_key, (v.tamper or {}).get("restore_files", {})
-    return Vault().get_suite(key), restore
+        tamper = v.tamper or {}
+        key, restore, targets = v.vault_key, tamper.get("restore_files", {}), tamper.get("targets", [])
+    return Vault().get_suite(key), restore, targets
 
 
 def complete_verification(verification_id: int, report: RunReport) -> Verdict | None:
@@ -341,11 +381,25 @@ def complete_verification(verification_id: int, report: RunReport) -> Verdict | 
         dep_findings = [Finding.model_validate(f) for f in (v.dependency_findings or [])]
         suite = GeneratedSuite(tests=[], skipped_requirements=v.skipped_requirements or {})
         issue_number = ticket.issue_number if ticket else None
+        head_sha = v.head_sha
+        latest_id = s.scalar(select(db.Verification.id).where(
+            db.Verification.repo == repo, db.Verification.pr_number == pr_number)
+            .order_by(db.Verification.id.desc()).limit(1))
+        is_latest = latest_id == verification_id
 
-    verdict = finalize(llm(), requirements, suite, report, analysis, dep_findings, transcript_text,
-                       ticket_ref=f"#{issue_number}" if issue_number else "")
+    ticket_ref = f"#{issue_number}" if issue_number else ""
+    try:
+        verdict = finalize(llm(), requirements, suite, report, analysis, dep_findings, transcript_text,
+                           ticket_ref=ticket_ref, head_sha=head_sha)
+    except Exception as exc:  # a checker bug must still produce a verdict
+        log.exception("verdict for verification %s failed", verification_id)
+        verdict = build_verdict(requirements, suite, None, [Finding(
+            checker="blindcheck", severity=Severity.INFO, title="Internal error while checking",
+            detail=str(exc)[:300])], ticket_ref)
+        verdict.status = Status.COULD_NOT_VERIFY
     gh = github_for(installation_id)
-    _upsert_comment(gh, repo, pr_number, VERDICT_MARKER, verdict.markdown, None)
+    if is_latest:  # a late run for an older commit must not overwrite the current verdict
+        _upsert_comment(gh, repo, pr_number, VERDICT_MARKER, verdict.markdown, None)
     if check_run_id:
         gh.update_check_run(repo, check_run_id, "completed", f"Blindcheck: {LABEL[verdict.status]}",
                             verdict.summary, conclusion=check_conclusion(verdict.status), text=verdict.markdown)

@@ -9,7 +9,8 @@ Install by adding to .claude/settings.json in the repository:
       }
     }
 
-and setting BLINDCHECK_URL and BLINDCHECK_API_KEY in the environment. Uses only the standard library.
+and setting BLINDCHECK_URL and BLINDCHECK_TRANSCRIPT_KEY (the server's BLINDCHECK_TRANSCRIPT_API_KEY) in the
+environment. This key can only upload transcripts; it cannot read hidden tests or post results. Uses only the standard library.
 The hook never blocks the agent: any error is printed to stderr and the hook exits 0.
 """
 
@@ -34,7 +35,7 @@ def repo_slug() -> str:
 
 
 def main() -> int:
-    server, key = os.environ.get("BLINDCHECK_URL"), os.environ.get("BLINDCHECK_API_KEY")
+    server, key = os.environ.get("BLINDCHECK_URL"), os.environ.get("BLINDCHECK_TRANSCRIPT_KEY")
     if not server or not key:
         return 0
     try:

@@ -18,7 +18,8 @@ from .checkers.deps import is_dependency_file
 from .config import Settings, get_settings
 
 CHECK_NAME = "Blindcheck"
-MAX_FILE_BYTES = 512_000
+MAX_FILE_BYTES = 2_000_000
+MAX_TARBALL_BYTES = 200_000_000
 SNAPSHOT_SUFFIXES = (".py", ".txt", ".toml", ".cfg", ".ini", ".lock")
 
 
@@ -27,7 +28,8 @@ class GitHubAPI(Protocol):
     def create_comment(self, repo: str, number: int, body: str) -> int: ...
     def update_comment(self, repo: str, comment_id: int, body: str) -> None: ...
     def find_comment(self, repo: str, number: int, marker: str) -> int | None: ...
-    def create_check_run(self, repo: str, head_sha: str, status: str, title: str, summary: str) -> int: ...
+    def create_check_run(self, repo: str, head_sha: str, status: str, title: str, summary: str,
+                         conclusion: str | None = None) -> int: ...
     def update_check_run(self, repo: str, check_run_id: int, status: str, title: str, summary: str,
                          conclusion: str | None = None, text: str | None = None) -> None: ...
     def snapshot(self, repo: str, sha: str) -> dict[str, str]: ...
@@ -35,6 +37,8 @@ class GitHubAPI(Protocol):
 
 def keep_in_snapshot(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
+    if name == "Pipfile":
+        return True
     return name.endswith(SNAPSHOT_SUFFIXES) and (name.endswith(".py") or is_dependency_file(path) or name in {
         "pytest.ini", "setup.cfg", "tox.ini", "pyproject.toml"})
 
@@ -127,9 +131,11 @@ class GitHubClient:
             page += 1
         return None
 
-    def create_check_run(self, repo, head_sha, status, title, summary):
+    def create_check_run(self, repo, head_sha, status, title, summary, conclusion=None):
         body = {"name": CHECK_NAME, "head_sha": head_sha, "status": status,
                 "output": {"title": title, "summary": summary}}
+        if conclusion:
+            body["conclusion"] = conclusion
         return self._req("POST", f"/repos/{repo}/check-runs", json=body).json()["id"]
 
     def update_check_run(self, repo, check_run_id, status, title, summary, conclusion=None, text=None):
@@ -142,8 +148,15 @@ class GitHubClient:
         self._req("PATCH", f"/repos/{repo}/check-runs/{check_run_id}", json=body)
 
     def snapshot(self, repo, sha):
-        r = self._req("GET", f"/repos/{repo}/tarball/{sha}")
-        return snapshot_from_tarball(r.content)
+        chunks, size = [], 0
+        with self.http.stream("GET", f"/repos/{repo}/tarball/{sha}") as r:
+            r.raise_for_status()
+            for chunk in r.iter_bytes():
+                size += len(chunk)
+                if size > MAX_TARBALL_BYTES:
+                    raise RuntimeError(f"repository tarball exceeds {MAX_TARBALL_BYTES // 1_000_000} MB")
+                chunks.append(chunk)
+        return snapshot_from_tarball(b"".join(chunks))
 
 
 class FakeGitHub:
@@ -177,10 +190,12 @@ class FakeGitHub:
                 return cid
         return None
 
-    def create_check_run(self, repo, head_sha, status, title, summary):
+    def create_check_run(self, repo, head_sha, status, title, summary, conclusion=None):
+        if status == "completed" and not conclusion:
+            raise ValueError("GitHub requires a conclusion for completed check runs (HTTP 422)")
         rid = self._id()
         self.check_runs[rid] = {"repo": repo, "head_sha": head_sha, "status": status, "title": title,
-                                "summary": summary, "conclusion": None}
+                                "summary": summary, "conclusion": conclusion}
         return rid
 
     def update_check_run(self, repo, check_run_id, status, title, summary, conclusion=None, text=None):

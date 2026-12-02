@@ -50,6 +50,7 @@ def test_refusal_falls_back_then_errors():
 
 
 def test_truncated_output_is_an_error():
-    client = stub_client(SimpleNamespace(stop_reason="max_tokens", parsed_output=None))
+    truncated = SimpleNamespace(stop_reason="max_tokens", parsed_output=None)
+    client = stub_client(truncated, truncated)  # primary, then fallback model
     with pytest.raises(LLMError):
         AnthropicLLM(client=client).extract_claims("All tests pass")

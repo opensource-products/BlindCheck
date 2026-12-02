@@ -148,7 +148,10 @@ def generate_tests(
             feedback = f"Previous attempt failed: {exc}"
             continue
         problems_by_req: dict[str, list[str]] = {}
+        pending_ids = {r.id for r in pending}
         for test in suite.tests:
+            if test.requirement_id not in pending_ids:
+                continue  # never let a retry disturb requirements that already have good tests
             problems = validate_test(test, ctx, valid_ids)
             if problems:
                 problems_by_req.setdefault(test.requirement_id, []).extend(f"{test.filename}: {p}" for p in problems)

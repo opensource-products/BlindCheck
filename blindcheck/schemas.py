@@ -36,6 +36,7 @@ class FunctionSig(BaseModel):
     signature: str
     docstring: str | None = None
     is_async: bool = False
+    decorators: list[str] = Field(default_factory=list)
 
 
 class ClassSig(BaseModel):
@@ -44,6 +45,8 @@ class ClassSig(BaseModel):
     bases: list[str] = Field(default_factory=list)
     methods: list[FunctionSig] = Field(default_factory=list)
     docstring: str | None = None
+    decorators: list[str] = Field(default_factory=list)
+    fields: list[str] = Field(default_factory=list, description="Annotated class attributes, 'name: type'")
 
 
 class Route(BaseModel):
@@ -64,17 +67,19 @@ class PublicInterface(BaseModel):
         by_module: dict[str, list[str]] = {}
         for f in self.functions:
             prefix = "async def" if f.is_async else "def"
-            entry = f"{prefix} {f.qualname}{f.signature}"
+            entry = "".join(f"@{d}\n" for d in f.decorators) + f"{prefix} {f.qualname}{f.signature}"
             if f.docstring:
                 entry += f'\n    """{f.docstring}"""'
             by_module.setdefault(f.module, []).append(entry)
         for c in self.classes:
             bases = f"({', '.join(c.bases)})" if c.bases else ""
-            body = [f"class {c.name}{bases}:"]
+            body = [f"@{d}" for d in c.decorators] + [f"class {c.name}{bases}:"]
             if c.docstring:
                 body.append(f'    """{c.docstring}"""')
+            body += [f"    {fld}" for fld in c.fields]
             for m in c.methods:
                 prefix = "async def" if m.is_async else "def"
+                body += [f"    @{d}" for d in m.decorators]
                 body.append(f"    {prefix} {m.qualname.split('.')[-1]}{m.signature}")
             by_module.setdefault(c.module, []).append("\n".join(body))
         for mod in sorted(by_module):
@@ -146,6 +151,8 @@ class Finding(BaseModel):
     agent_instruction: str | None = Field(
         default=None, description="What to tell the coding agent to fix, used in the copy-for-agent block"
     )
+    test: str | None = Field(default=None, description="Test function the finding is about (tamper checker)")
+    kind: str | None = Field(default=None, description="Change kind, e.g. weakened / skipped / deleted")
 
 
 class Status(StrEnum):

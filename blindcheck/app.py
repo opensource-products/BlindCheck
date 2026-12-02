@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -27,6 +28,13 @@ GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     setup_logging()
+    settings = get_settings()
+    problems = settings.production_problems()
+    if problems and not settings.dev_mode:
+        raise RuntimeError("Refusing to start with insecure settings (set BLINDCHECK_DEV=1 for local use): "
+                           + "; ".join(problems))
+    for p in problems:
+        log.warning("dev mode: %s", p)
     db.init_db()
     yield
 
@@ -63,8 +71,13 @@ async def github_webhook(
             raise HTTPException(401, "bad signature")
     elif not settings.dev_mode:
         raise HTTPException(503, "GITHUB_WEBHOOK_SECRET is not configured")
-    payload = await request.json()
-    return dispatch(x_github_event, payload, background)
+    try:
+        payload = json.loads(body)
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be an object")
+        return dispatch(x_github_event, payload, background)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(400, f"malformed webhook payload: {type(exc).__name__}") from exc
 
 
 def dispatch(event: str, payload: dict, background: BackgroundTasks | None = None) -> dict:
@@ -86,9 +99,6 @@ def dispatch(event: str, payload: dict, background: BackgroundTasks | None = Non
         if action == "labeled" and (payload.get("label") or {}).get("name") == settings.verify_label:
             enqueue("blindcheck.pipeline.handle_issue_labeled", background, **args)
             return {"queued": "interpret"}
-        if action == "opened" and settings.verify_label in labels:
-            enqueue("blindcheck.pipeline.handle_issue_labeled", background, **args)
-            return {"queued": "interpret"}
         if action == "edited" and settings.verify_label in labels:
             enqueue("blindcheck.pipeline.handle_issue_edited", background, **args)
             return {"queued": "reinterpret"}
@@ -103,7 +113,7 @@ def dispatch(event: str, payload: dict, background: BackgroundTasks | None = Non
             return {"ignored": "pr comment"}
         enqueue("blindcheck.pipeline.handle_issue_comment", background, repo=repo, number=issue["number"],
                 comment=comment.get("body") or "", author=(comment.get("user") or {}).get("login", ""),
-                installation_id=installation)
+                installation_id=installation, association=comment.get("author_association") or "")
         return {"queued": "comment"}
 
     if event == "pull_request" and action in {"opened", "synchronize", "reopened", "edited", "ready_for_review"}:
@@ -130,7 +140,8 @@ def authenticate_runner(authorization: str | None, repo: str) -> None:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "missing bearer token")
     token = authorization.split(" ", 1)[1].strip()
-    if settings.runner_api_key and hmac.compare_digest(token, settings.runner_api_key):
+    if settings.runner_api_key and hmac.compare_digest(token.encode("utf-8", "replace"),
+                                                       settings.runner_api_key.encode()):
         return
     try:
         key = _jwks_client().get_signing_key_from_jwt(token)
@@ -169,10 +180,10 @@ def runner_manifest(req: ManifestRequest, authorization: str | None = Header(def
 @app.get("/api/runner/tests")
 def runner_tests(claims: dict = Depends(_short_lived)) -> dict:
     try:
-        suite, restore = pipeline.runner_tests(int(claims["vid"]))
+        suite, restore, targets = pipeline.runner_tests(int(claims["vid"]))
     except VaultError as exc:
         raise HTTPException(404, str(exc)) from exc
-    return {"suite": suite.model_dump(mode="json"), "restore_files": restore}
+    return {"suite": suite.model_dump(mode="json"), "restore_files": restore, "restore_targets": targets}
 
 
 @app.post("/api/runner/results")
@@ -198,8 +209,9 @@ MAX_TRANSCRIPT_BYTES = 20_000_000
 @app.post("/api/transcripts")
 def upload_transcript(body: TranscriptUpload, authorization: str | None = Header(default=None)) -> dict:
     settings = get_settings()
-    token = (authorization or "").split(" ", 1)[-1].strip()
-    if not settings.runner_api_key or not hmac.compare_digest(token, settings.runner_api_key):
+    token = (authorization or "").split(" ", 1)[-1].strip().encode("utf-8", "replace")
+    key = settings.transcript_api_key.encode()
+    if not key or not hmac.compare_digest(token, key):
         raise HTTPException(401, "invalid API key")
     if len(body.transcript.encode()) > MAX_TRANSCRIPT_BYTES:
         raise HTTPException(413, "transcript too large")

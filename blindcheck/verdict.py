@@ -69,7 +69,7 @@ def overall_status(reqs: list[RequirementVerdict], findings: list[Finding]) -> S
     if any(r.status == Status.FAIL for r in reqs) or any(f.severity == Severity.FAIL for f in findings):
         return Status.FAIL
     verified = [r for r in reqs if r.status == Status.PASS]
-    if reqs and not verified:
+    if not verified:  # includes "no requirements at all": never a green check for nothing
         return Status.COULD_NOT_VERIFY
     if any(f.severity == Severity.WARN for f in findings) or any(r.status == Status.COULD_NOT_VERIFY for r in reqs):
         return Status.WARN
@@ -82,6 +82,7 @@ def build_verdict(
     report: RunReport | None,
     findings: list[Finding],
     ticket_ref: str = "",
+    head_sha: str = "",
 ) -> Verdict:
     reqs = requirement_verdicts(requirements, suite, report)
     status = overall_status(reqs, findings)
@@ -92,7 +93,7 @@ def build_verdict(
     summary = (f"{n_pass}/{len(reqs)} requirements verified, {n_fail} failed, {n_cnv} could not verify; "
                f"{n_warn_findings} warning{'s' if n_warn_findings != 1 else ''}")
     verdict = Verdict(status=status, summary=summary, requirements=reqs, findings=findings)
-    verdict.markdown = render_markdown(verdict, ticket_ref)
+    verdict.markdown = render_markdown(verdict, ticket_ref, head_sha)
     return verdict
 
 
@@ -123,10 +124,11 @@ def agent_block(verdict: Verdict) -> str:
     return header + "\n" + "\n".join(dict.fromkeys(lines))
 
 
-def render_markdown(verdict: Verdict, ticket_ref: str = "") -> str:
+def render_markdown(verdict: Verdict, ticket_ref: str = "", head_sha: str = "") -> str:
     out = [VERDICT_MARKER, f"## {ICON[verdict.status]} Blindcheck: {LABEL[verdict.status]}"]
     if ticket_ref:
-        out.append(f"Checked against {ticket_ref} using hidden acceptance tests the agent never saw.")
+        at = f" at `{head_sha[:7]}`" if head_sha else ""
+        out.append(f"Checked{at} against {ticket_ref} using hidden acceptance tests the agent never saw.")
     out.append(f"_{verdict.summary}_")
     if verdict.requirements:
         out += ["", "### Requirements", "| | ID | Requirement | Result |", "|---|---|---|---|"]

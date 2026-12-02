@@ -21,6 +21,9 @@ def _bool(name: str, default: bool = False) -> bool:
     return val.strip().lower() in {"1", "true", "yes", "on"}
 
 
+DEV_TOKEN_SECRET = "dev-insecure-secret"
+
+
 @dataclass(frozen=True)
 class Settings:
     # Storage
@@ -31,7 +34,7 @@ class Settings:
     # Hidden test vault
     vault_dir: str = field(default_factory=lambda: _env("BLINDCHECK_VAULT_DIR", "./.blindcheck/vault"))
     vault_key: str = field(default_factory=lambda: _env("BLINDCHECK_VAULT_KEY"))  # Fernet key, base64
-    token_secret: str = field(default_factory=lambda: _env("BLINDCHECK_TOKEN_SECRET", "dev-insecure-secret"))
+    token_secret: str = field(default_factory=lambda: _env("BLINDCHECK_TOKEN_SECRET", DEV_TOKEN_SECRET))
     token_ttl_s: int = field(default_factory=lambda: int(_env("BLINDCHECK_TOKEN_TTL", "600")))
 
     # GitHub App
@@ -44,7 +47,10 @@ class Settings:
 
     # Runner auth: GitHub Actions OIDC audience, plus an optional static key for local/dev
     oidc_audience: str = field(default_factory=lambda: _env("BLINDCHECK_OIDC_AUDIENCE", "blindcheck"))
+    # Static runner key: only for self-hosted CI that cannot use OIDC. Never put it on a developer machine.
     runner_api_key: str = field(default_factory=lambda: _env("BLINDCHECK_RUNNER_API_KEY"))
+    # Separate key for the Claude Code transcript hook (lives on developer machines; grants upload only).
+    transcript_api_key: str = field(default_factory=lambda: _env("BLINDCHECK_TRANSCRIPT_API_KEY"))
 
     # Claude
     llm_mode: str = field(default_factory=lambda: _env("BLINDCHECK_LLM", "auto"))  # auto | anthropic | fake
@@ -62,6 +68,19 @@ class Settings:
     offline: bool = field(default_factory=lambda: _bool("BLINDCHECK_OFFLINE", False))
     sentry_dsn: str = field(default_factory=lambda: _env("SENTRY_DSN"))
     log_level: str = field(default_factory=lambda: _env("BLINDCHECK_LOG_LEVEL", "INFO"))
+
+    def production_problems(self) -> list[str]:
+        """Settings that must not be left at their insecure defaults outside dev mode."""
+        problems = []
+        if self.token_secret in ("", DEV_TOKEN_SECRET) or len(self.token_secret) < 32:
+            problems.append("BLINDCHECK_TOKEN_SECRET must be set to a random string of 32+ characters")
+        if not self.vault_key:
+            problems.append("BLINDCHECK_VAULT_KEY must be set (run `blindcheck gen-key`)")
+        if not self.github_webhook_secret:
+            problems.append("GITHUB_WEBHOOK_SECRET must be set")
+        if self.transcript_api_key and self.transcript_api_key == self.runner_api_key:
+            problems.append("BLINDCHECK_TRANSCRIPT_API_KEY must differ from BLINDCHECK_RUNNER_API_KEY")
+        return problems
 
     @property
     def has_anthropic_credentials(self) -> bool:

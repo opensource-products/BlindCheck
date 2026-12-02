@@ -24,6 +24,9 @@ inputs:
   fail-on-fail:
     description: Also fail this job when the verdict is fail (the Blindcheck check already shows it)
     default: "false"
+  fail-on-error:
+    description: Fail this job when Blindcheck itself is unreachable or errors (default keeps CI green)
+    default: "false"
 runs:
   using: composite
   steps:
@@ -62,4 +65,5 @@ runs:
               --pr "${{ github.event.pull_request.number }}" --sha "${{ github.event.pull_request.head.sha }}"
               --python "$BC_PROJECT_PYTHON" --timeout "${{ inputs.timeout }}")
         if [ "${{ inputs.fail-on-fail }}" = "true" ]; then args+=(--fail-on-fail); fi
+        if [ "${{ inputs.fail-on-error }}" != "true" ]; then args+=(--never-fail); fi
         "$RUNNER_TEMP/blindcheck/bin/blindcheck" "${args[@]}"

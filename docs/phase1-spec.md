@@ -55,6 +55,10 @@ Two stages, so the requirements stay independent of the agent's code:
    never function bodies or module constants). The test generator sees the locked requirements plus that
    interface and writes one test file per requirement, with test names starting `test_<ID>_` so results map back.
 
+Generated tests run inside a throwaway copy of the project, so its pytest config and `conftest.py` apply.
+A test that calls the interface with the wrong signature, or can't run in this environment (async without a
+plugin, a Django settings error, missing fixtures), counts as **could not verify**.
+
 Generated tests are validated before they're stored: valid Python, imports resolve to the project, the
 standard library or declared dependencies, at least one assertion, no skip or xfail. Broken tests are
 regenerated, with the problems fed back to the model, up to 3 times. A requirement that never gets a valid
@@ -93,7 +97,7 @@ memory only to extract the interface and diff the test and dependency files, the
 | All hidden tests for a requirement pass | ✅ pass | |
 | Any hidden test for it fails | ❌ fail | **fail** |
 | Test could not run (timeout, import, fixture or environment error), requirement not testable, no valid test | ❔ could not verify | warn (or could-not-verify if nothing was verified) |
-| Test weakened, skipped or deleted **and** the original fails on the new code (clean re-run) | ❌ tamper confirmed | **fail** |
+| Test weakened, skipped or deleted **and** that same original test fails on the new code (clean re-run of only the touched tests) | ❌ tamper confirmed | **fail** |
 | Only expected values changed, and the original fails | ⚠️ warn: "confirm the ticket asked for this" | warn |
 | Test weakened, but the original still passes | ℹ️ info | none |
 | Claim without evidence, piped/`|| true` evidence, failures in the log, edits after the last run | ⚠️ warn | warn |
@@ -110,7 +114,19 @@ Principle from the plan: **when unsure, "could not verify", never "fail"**.
   HMAC token scoped to one verification.
 - Hidden tests are encrypted at rest and only exist in plain text inside the runner's temp directory.
 - Paths from the API are confined to the checkout (no `../` writes).
-- The Claude Code hook uses only the standard library and never blocks the agent.
+- The Claude Code hook uses only the standard library and never blocks the agent. It authenticates with a
+  separate upload-only key, so the agent's machine never holds a key that can read hidden tests.
+- Only repository owners, members and collaborators can answer questions or `/confirm` requirements.
+- Outside dev mode the server refuses to start with a default token secret, no vault key or no webhook secret.
+
+**Known trust limits (MVP).** The hidden tests run in the PR's own CI job. Code in the PR (a `conftest.py`, a
+pytest plugin, the code under test) runs in the same job and could in principle read the tests from the temp
+directory or interfere with results. The OIDC token proves the repository, not that the workflow is
+unmodified. Hardening options for later phases: verify the OIDC `job_workflow_ref` against a pinned reusable
+workflow, restore base `conftest.py` and pytest config files for the clean re-run, or run tests on Blindcheck
+infrastructure for customers who accept that. Failure messages from hidden tests are shown in the verdict and
+the copy-for-agent block on purpose: they are the feedback the agent needs, and the tests are regenerated
+only when the interface changes.
 
 ## 8. Phase 2 build checklist → code
 
