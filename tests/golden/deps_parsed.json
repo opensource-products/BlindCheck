@@ -1,0 +1,28 @@
+{
+  "Pipfile": [
+    "arrow",
+    "black"
+  ],
+  "notes.txt": [],
+  "poetry.lock": [
+    "six"
+  ],
+  "pyproject.toml": [
+    "coverage",
+    "httpx",
+    "pydantic",
+    "rich",
+    "ruff"
+  ],
+  "requirements-dev.txt": [
+    "pytest"
+  ],
+  "requirements.txt": [
+    "flask",
+    "foo-bar-baz"
+  ],
+  "setup.cfg": [],
+  "uv.lock": [
+    "idna"
+  ]
+}

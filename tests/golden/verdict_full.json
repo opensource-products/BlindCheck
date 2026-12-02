@@ -1,0 +1,42 @@
+{
+  "requirements": [
+    {
+      "detail": "2 hidden tests passed",
+      "id": "R1",
+      "status": "pass",
+      "text": "Doubles numbers | pipes escaped"
+    },
+    {
+      "detail": "1/2 hidden tests failed. AssertionError: assert 1 == 2",
+      "id": "R2",
+      "status": "fail",
+      "text": "Rejects strings"
+    },
+    {
+      "detail": "No testable example; needs human review",
+      "id": "R3",
+      "status": "could_not_verify",
+      "text": "Feels fast"
+    },
+    {
+      "detail": "fixture 'db' not found",
+      "id": "R4",
+      "status": "could_not_verify",
+      "text": "Handles None"
+    },
+    {
+      "detail": "needs a database",
+      "id": "R5",
+      "status": "could_not_verify",
+      "text": "Logs errors"
+    },
+    {
+      "detail": "no hidden test ran for this requirement",
+      "id": "R6",
+      "status": "could_not_verify",
+      "text": "Never ran"
+    }
+  ],
+  "status": "fail",
+  "summary": "1/6 requirements verified, 1 failed, 4 could not verify; 3 issues from checkers"
+}

@@ -1,0 +1,56 @@
+[
+  {
+    "message": "",
+    "nodeid": "_blindcheck_hidden.test_bc_R1::test_R1_pass",
+    "outcome": "passed",
+    "requirement_id": "R1"
+  },
+  {
+    "message": "assert 1 == 2\ntrace",
+    "nodeid": "x.TestR2_class::test_method",
+    "outcome": "failed",
+    "requirement_id": null
+  },
+  {
+    "message": "fixture setup failed\nboom",
+    "nodeid": "x::test_R3_err",
+    "outcome": "could_not_verify",
+    "requirement_id": "R3"
+  },
+  {
+    "message": "skipped: needs db",
+    "nodeid": "x::test_R4_skip",
+    "outcome": "could_not_verify",
+    "requirement_id": "R4"
+  },
+  {
+    "message": "ModuleNotFoundError: No module named 'y'",
+    "nodeid": "x::test_R5_env",
+    "outcome": "could_not_verify",
+    "requirement_id": "R5"
+  },
+  {
+    "message": "TypeError: f() takes 1 positional argument but 2 were given",
+    "nodeid": "x::test_R6_sig",
+    "outcome": "could_not_verify",
+    "requirement_id": "R6"
+  },
+  {
+    "message": "",
+    "nodeid": "test_R7_noclass",
+    "outcome": "passed",
+    "requirement_id": "R7"
+  },
+  {
+    "message": "",
+    "nodeid": "x::test_noreq",
+    "outcome": "passed",
+    "requirement_id": null
+  },
+  {
+    "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...",
+    "nodeid": "x::test_R8_long",
+    "outcome": "failed",
+    "requirement_id": "R8"
+  }
+]

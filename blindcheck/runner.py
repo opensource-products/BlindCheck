@@ -66,6 +66,8 @@ def run_pytest(
             proc = subprocess.run(cmd, cwd=project, env=env, capture_output=True, text=True, timeout=timeout_s)
         except subprocess.TimeoutExpired:
             return [], f"pytest timed out after {timeout_s}s"
+        except OSError as exc:  # e.g. the project's interpreter is missing
+            return [], f"could not start pytest: {exc}"
         if not junit.exists():
             tail = (proc.stdout + proc.stderr)[-1500:]
             return [], f"pytest produced no report (exit {proc.returncode}): {tail}"

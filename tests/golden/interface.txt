@@ -1,0 +1,25 @@
+# module: pkg.api
+def plain(a, b: int=3, /, c=None, *args, d: str=..., e=FLAG, f=x.y, g=..., **kw) -> list[int]
+    # untrusted docstring: Plain function. More text.
+def kwonly(*, flag: bool=True)
+async def coro() -> None
+def read(id: int)
+def multi()
+def default_route()
+def dynamic_path()
+@dataclasses.dataclass
+class Item(Base):
+    # untrusted docstring: An item.
+    name: str
+    price: float = ...
+    def __init__(self, name)
+    @property
+    def label(self) -> str
+    @staticmethod
+    async def make()
+
+# HTTP routes
+GET /items/{id}  -> pkg.api.read
+GET /multi  -> pkg.api.multi
+POST /multi  -> pkg.api.multi
+GET /default  -> pkg.api.default_route

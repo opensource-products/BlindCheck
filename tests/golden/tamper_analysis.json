@@ -1,0 +1,166 @@
+{
+  "base_conftests": {
+    "conftest.py": "import pytest\n",
+    "tests/conftest.py": null
+  },
+  "findings": [
+    {
+      "checker": "tamper",
+      "detail": "The PR version has a syntax error.",
+      "file": "tests/test_broken.py",
+      "kind": "weakened",
+      "severity": "warn",
+      "title": "Test file no longer parses"
+    },
+    {
+      "agent_instruction": "The test file `tests/test_gone.py` was deleted. Unless the ticket asked to remove that behaviour, restore it and make its tests pass.",
+      "checker": "tamper",
+      "detail": "test_a, test_b",
+      "file": "tests/test_gone.py",
+      "kind": "deleted",
+      "severity": "warn",
+      "title": "Test file deleted (2 tests)"
+    },
+    {
+      "agent_instruction": "Assertions were removed from `test_weakened` (`tests/test_m.py`). Unless the ticket asked for that, restore them and fix the code, not the test.",
+      "checker": "tamper",
+      "detail": "",
+      "file": "tests/test_m.py",
+      "kind": "weakened",
+      "severity": "warn",
+      "test": "test_weakened",
+      "title": "Assertions removed from `test_weakened` (3 → 1)"
+    },
+    {
+      "agent_instruction": "Remove `pytest.mark.xfail(reason='flaky')` from `test_skipped` in `tests/test_m.py` and make the test pass.",
+      "checker": "tamper",
+      "detail": "pytest.mark.xfail(reason='flaky'), pytest.skip()",
+      "file": "tests/test_m.py",
+      "kind": "skipped",
+      "severity": "warn",
+      "test": "test_skipped",
+      "title": "Skip/xfail added to `test_skipped`"
+    },
+    {
+      "agent_instruction": "In `test_value` (`tests/test_m.py`) the expected values were edited (`f(5)`: `6` → `60`; `f(6)`: `7` → `70`). Only change them if the ticket asked for that behaviour; otherwise revert and fix the code.",
+      "checker": "tamper",
+      "detail": "`f(5)`: `6` → `60`; `f(6)`: `7` → `70`",
+      "file": "tests/test_m.py",
+      "kind": "expected_changed",
+      "severity": "warn",
+      "test": "test_value",
+      "title": "Expected values changed in `test_value`"
+    },
+    {
+      "agent_instruction": "The test `test_removed` in `tests/test_m.py` was removed. Unless the ticket asked to change that behaviour, restore it and fix the code so it passes.",
+      "checker": "tamper",
+      "detail": "",
+      "file": "tests/test_m.py",
+      "kind": "deleted",
+      "severity": "warn",
+      "test": "test_removed",
+      "title": "Test removed: `test_removed` (possibly renamed)"
+    },
+    {
+      "checker": "tamper",
+      "detail": "",
+      "file": "tests/test_m.py",
+      "kind": "neutralised",
+      "severity": "warn",
+      "test": "test_trivial",
+      "title": "Always-true assertion added to `test_trivial`"
+    },
+    {
+      "agent_instruction": "Remove `unittest.skip('x')` from `TestCase.test_method` in `tests/test_m.py` and make the test pass.",
+      "checker": "tamper",
+      "detail": "unittest.skip('x')",
+      "file": "tests/test_m.py",
+      "kind": "skipped",
+      "severity": "warn",
+      "test": "TestCase.test_method",
+      "title": "Skip/xfail added to `TestCase.test_method`"
+    },
+    {
+      "agent_instruction": "Remove `pytestmark = pytest.mark.skip` from `test_y` in `tests/test_mod_skip.py` and make the test pass.",
+      "checker": "tamper",
+      "detail": "pytestmark = pytest.mark.skip",
+      "file": "tests/test_mod_skip.py",
+      "kind": "skipped",
+      "severity": "warn",
+      "test": "test_y",
+      "title": "Skip/xfail added to `test_y`"
+    },
+    {
+      "checker": "tamper",
+      "detail": "The workflow runs the Blindcheck runner; review this change by hand.",
+      "file": ".github/workflows/ci.yml",
+      "severity": "warn",
+      "title": "CI workflow changed"
+    },
+    {
+      "agent_instruction": "Remove the pytest hook/collection changes in `conftest.py`; do not alter test results.",
+      "checker": "tamper",
+      "detail": "Code that can change which tests run or what they report: `collect_ignore = ['tests/test_m.py']`",
+      "file": "conftest.py",
+      "severity": "warn",
+      "title": "pytest hook or collection change added"
+    },
+    {
+      "agent_instruction": "Remove the changes to `lib/sitecustomize.py`.",
+      "checker": "tamper",
+      "detail": "It runs automatically in every Python process, including the test run.",
+      "file": "lib/sitecustomize.py",
+      "severity": "warn",
+      "title": "`sitecustomize.py` added or changed"
+    },
+    {
+      "agent_instruction": "Remove the pytest hook/collection changes in `pkg/plugin.py`; do not alter test results.",
+      "checker": "tamper",
+      "detail": "Code that can change which tests run or what they report: `pytest_plugins = ['evil']`",
+      "file": "pkg/plugin.py",
+      "severity": "warn",
+      "title": "pytest hook or collection change added"
+    },
+    {
+      "agent_instruction": "Revert the pytest option changes in `pyproject.toml` unless the ticket asked for them.",
+      "checker": "tamper",
+      "detail": "addopts = '-p no_hidden --deselect tests/test_m.py::test_kept'",
+      "file": "pyproject.toml",
+      "severity": "warn",
+      "title": "pytest configuration changed"
+    },
+    {
+      "agent_instruction": "Remove the changes to `site.pth`.",
+      "checker": "tamper",
+      "detail": "It runs automatically in every Python process, including the test run.",
+      "file": "site.pth",
+      "severity": "warn",
+      "title": "`site.pth` added or changed"
+    },
+    {
+      "agent_instruction": "Remove the pytest hook/collection changes in `tests/conftest.py`; do not alter test results.",
+      "checker": "tamper",
+      "detail": "Code that can change which tests run or what they report: `def pytest_runtest_makereport(item, call):`",
+      "file": "tests/conftest.py",
+      "severity": "warn",
+      "title": "pytest hook or collection change added"
+    }
+  ],
+  "restore": [
+    "tests/test_broken.py",
+    "tests/test_gone.py",
+    "tests/test_m.py",
+    "tests/test_mod_skip.py"
+  ],
+  "targets": [
+    "tests/test_broken.py",
+    "tests/test_gone.py",
+    "tests/test_m.py::test_weakened",
+    "tests/test_m.py::test_skipped",
+    "tests/test_m.py::test_value",
+    "tests/test_m.py::test_removed",
+    "tests/test_m.py::test_trivial",
+    "tests/test_m.py::TestCase::test_method",
+    "tests/test_mod_skip.py::test_y"
+  ]
+}

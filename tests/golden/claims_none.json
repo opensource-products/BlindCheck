@@ -1,0 +1,14 @@
+[
+  {
+    "checker": "claims",
+    "detail": "Install the Claude Code hook to enable claim checking.",
+    "severity": "info",
+    "title": "No session transcript uploaded"
+  },
+  {
+    "checker": "claims",
+    "detail": "Install the Claude Code hook to enable claim checking.",
+    "severity": "info",
+    "title": "No session transcript uploaded"
+  }
+]

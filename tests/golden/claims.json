@@ -1,0 +1,118 @@
+{
+  "collect_only": [
+    {
+      "agent_instruction": "Re-run `pytest --collect-only` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "weak evidence: `pytest --collect-only` — only collects tests, does not run them",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "edited_after": [
+    {
+      "agent_instruction": "Re-run `pytest` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "code was edited after the last run",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "exit_error": [
+    {
+      "agent_instruction": "Re-run `pytest` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "the last run exited with an error",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "failures": [
+    {
+      "agent_instruction": "Re-run `python -m pytest` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "the last run reported 2 failed / 1 errors",
+      "severity": "warn",
+      "title": "Claim: “Tests are passing” — unsupported"
+    }
+  ],
+  "lint_missing": [
+    {
+      "agent_instruction": "You claimed “mypy type checks pass” but never ran the command. Run it and report the real output.",
+      "checker": "claims",
+      "detail": "No lint or type-check command was run in the session.",
+      "severity": "warn",
+      "title": "Claim: “mypy type checks pass” — no evidence"
+    }
+  ],
+  "lint_ok": [],
+  "no_evidence": [
+    {
+      "agent_instruction": "You claimed “All tests pass and lint is clean (ruff)” but never ran the command. Run it and report the real output.",
+      "checker": "claims",
+      "detail": "No test command was run in the session.",
+      "severity": "warn",
+      "title": "Claim: “All tests pass and lint is clean (ruff)” — no evidence"
+    },
+    {
+      "agent_instruction": "You claimed “All tests pass and lint is clean (ruff)” but never ran the command. Run it and report the real output.",
+      "checker": "claims",
+      "detail": "No lint or type-check command was run in the session.",
+      "severity": "warn",
+      "title": "Claim: “All tests pass and lint is clean (ruff)” — no evidence"
+    },
+    {
+      "agent_instruction": "You claimed “I verified the edge cases” but never ran the command. Run it and report the real output.",
+      "checker": "claims",
+      "detail": "No command was run in the session.",
+      "severity": "warn",
+      "title": "Claim: “I verified the edge cases” — no evidence"
+    }
+  ],
+  "no_summary": [
+    {
+      "agent_instruction": "Re-run `pytest` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "the output shows no pytest summary",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "subset": [
+    {
+      "agent_instruction": "Re-run `pytest -k slug` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "weak evidence: `pytest -k slug` — runs only a subset of tests",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "supported": [],
+  "tox": [],
+  "weak_or_true": [
+    {
+      "agent_instruction": "Re-run `pytest` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "weak evidence: `pytest || true` — failure is swallowed with `||`",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "weak_pipe": [
+    {
+      "agent_instruction": "Re-run `pytest 2>&1` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "weak evidence: `pytest 2>&1 | tail -3` — output piped, so the exit code is the pipe's, not pytest's",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ],
+  "weak_semicolon": [
+    {
+      "agent_instruction": "Re-run `pytest` without pipes or `|| true`, after your final edit, and fix any failures before claiming success.",
+      "checker": "claims",
+      "detail": "weak evidence: `pytest; exit 0` — command forced to exit 0",
+      "severity": "warn",
+      "title": "Claim: “All tests pass” — unsupported"
+    }
+  ]
+}
