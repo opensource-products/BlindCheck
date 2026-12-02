@@ -51,6 +51,20 @@ The first command shows a verdict comment for one case; the second runs all 20 P
 Phase 0 synthetic results: 11/11 planted gaps caught, 0/9 false alarms (in both automated and hand-written
 modes).
 
+## Quality gates
+
+| Check | Where |
+|---|---|
+| ruff + mypy | CI, every push |
+| Unit, end-to-end and golden snapshot tests, 85% branch-coverage gate | CI, every push |
+| Phase 0 accuracy regression (all 20 cases keep their expected verdict) | CI, every push |
+| Integration on real PostgreSQL + Redis/RQ | CI service containers |
+| Docker build + smoke test (non-root, health check) | CI, every push |
+| Mutation testing (mutmut) with a score gate | weekly + on demand |
+
+Details: [docs/testing.md](docs/testing.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security:
+[SECURITY.md](SECURITY.md).
+
 ## Repository layout
 
 ```
