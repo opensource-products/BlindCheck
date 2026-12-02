@@ -1,0 +1,6 @@
+{
+  "title": "Parse durations",
+  "expected": "pass",
+  "gap": "",
+  "summary": "Behaviour already existed; agent added tests only."
+}

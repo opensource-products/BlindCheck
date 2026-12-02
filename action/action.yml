@@ -1,0 +1,82 @@
+name: Blindcheck
+description: >-
+  Run Blindcheck's hidden acceptance tests against this pull request. Tests are fetched with a
+  short-lived token, run in this job, deleted, and the results are reported to the Blindcheck check run.
+branding:
+  icon: shield
+  color: blue
+inputs:
+  server:
+    description: Blindcheck server URL
+    required: true
+  python-version:
+    description: Python version for the project under test
+    default: "3.12"
+  install-command:
+    description: Command that installs the project's dependencies (empty = auto-detect)
+    default: ""
+  blindcheck-package:
+    description: >-
+      pip requirement for the Blindcheck runner. Empty = install from the same repository and ref as this
+      action (so `uses: owner/BlindCheck/action@v1` installs runner v1).
+    default: ""
+  wait:
+    description: Seconds to wait for the server to finish generating hidden tests
+    default: "1200"
+  timeout:
+    description: Seconds allowed per pytest run
+    default: "300"
+  fail-on-fail:
+    description: Also fail this job when the verdict is fail (the Blindcheck check already shows it)
+    default: "false"
+  fail-on-error:
+    description: Fail this job when Blindcheck itself is unreachable or errors (default keeps CI green)
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install project dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -m pip install --upgrade pip pytest
+        if [ -n "${{ inputs.install-command }}" ]; then
+          ${{ inputs.install-command }}
+        elif [ -f requirements.txt ]; then
+          python -m pip install -r requirements.txt
+        elif [ -f pyproject.toml ]; then
+          python -m pip install -e . || python -m pip install .
+        fi
+        echo "BC_PROJECT_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+
+    - name: Install Blindcheck runner (isolated venv)
+      shell: bash
+      env:
+        ACTION_REPO: ${{ github.action_repository }}
+        ACTION_REF: ${{ github.action_ref }}
+      run: |
+        set -euo pipefail
+        python -m venv "$RUNNER_TEMP/blindcheck"
+        pkg="${{ inputs.blindcheck-package }}"
+        if [ -z "$pkg" ]; then
+          pkg="blindcheck @ git+https://github.com/${ACTION_REPO:-opensource-products/BlindCheck}@${ACTION_REF:-main}"
+        fi
+        echo "Installing Blindcheck runner: $pkg"
+        "$RUNNER_TEMP/blindcheck/bin/pip" install --quiet "$pkg"
+
+    - name: Run hidden acceptance tests
+      shell: bash
+      env:
+        BLINDCHECK_API_KEY: ${{ env.BLINDCHECK_API_KEY }}
+      run: |
+        set -euo pipefail
+        args=(run --server "${{ inputs.server }}" --repo "${{ github.repository }}"
+              --pr "${{ github.event.pull_request.number }}" --sha "${{ github.event.pull_request.head.sha }}"
+              --python "$BC_PROJECT_PYTHON" --timeout "${{ inputs.timeout }}" --wait "${{ inputs.wait }}")
+        if [ "${{ inputs.fail-on-fail }}" = "true" ]; then args+=(--fail-on-fail); fi
+        if [ "${{ inputs.fail-on-error }}" != "true" ]; then args+=(--never-fail); fi
+        "$RUNNER_TEMP/blindcheck/bin/blindcheck" "${args[@]}"

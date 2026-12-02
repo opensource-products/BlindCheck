@@ -1,0 +1,6 @@
+{
+  "title": "Temperature conversion",
+  "expected": "fail",
+  "gap": "wrong error type",
+  "summary": "Raises TypeError instead of the ValueError the ticket asks for."
+}

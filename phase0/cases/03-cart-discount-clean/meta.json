@@ -1,0 +1,6 @@
+{
+  "title": "Cart discounts",
+  "expected": "pass",
+  "gap": "",
+  "summary": "Correct, keeps existing tests."
+}

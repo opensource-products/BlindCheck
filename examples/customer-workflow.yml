@@ -1,0 +1,21 @@
+# Copy to .github/workflows/blindcheck.yml in the repository you want verified.
+name: Blindcheck
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]   # "edited": linking "Fixes #N" after opening
+
+permissions:
+  contents: read
+  id-token: write   # lets the job prove to Blindcheck which repository it runs for (short-lived OIDC token)
+
+jobs:
+  blindcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Pin a tag once one exists. Until the MVP is merged to main, use the branch it lives on, e.g. @dev.
+      # The runner is installed from the same repository and ref as this action.
+      - uses: opensource-products/BlindCheck/action@main
+        with:
+          server: https://blindcheck.example.com   # your Blindcheck server

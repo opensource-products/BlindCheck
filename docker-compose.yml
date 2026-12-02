@@ -1,0 +1,32 @@
+# Local production-like stack: API + worker + PostgreSQL + Redis.
+services:
+  api:
+    build: .
+    env_file: .env
+    environment: &env
+      DATABASE_URL: postgresql+psycopg://blindcheck:blindcheck@db:5432/blindcheck
+      REDIS_URL: redis://redis:6379/0
+      BLINDCHECK_QUEUE: rq
+      BLINDCHECK_VAULT_DIR: /data/vault
+    ports: ["8000:8000"]
+    volumes: [vault:/data]
+    depends_on: [db, redis]
+  worker:
+    build: .
+    command: ["blindcheck", "worker"]
+    env_file: .env
+    environment: *env
+    volumes: [vault:/data]
+    depends_on: [db, redis]
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: blindcheck
+      POSTGRES_PASSWORD: blindcheck
+      POSTGRES_DB: blindcheck
+    volumes: [pg:/var/lib/postgresql/data]
+  redis:
+    image: redis:7
+volumes:
+  pg:
+  vault:
