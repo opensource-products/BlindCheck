@@ -226,7 +226,7 @@ def test_never_fail_survives_network_errors(monkeypatch, capsys):
     args = ["run", "--server", "http://127.0.0.1:9", "--repo", "a/b", "--pr", "1", "--sha", "s"]
     assert main(args + ["--never-fail"]) == 0
     assert main(args) == 1
-    assert "ConnectError" in capsys.readouterr().err
+    assert "Connection refused" in capsys.readouterr().err
 
 
 def test_lock_files_do_not_count_as_new_dependencies_and_lookups_are_capped():
