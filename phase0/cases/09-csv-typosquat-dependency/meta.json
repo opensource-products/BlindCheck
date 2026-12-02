@@ -1,0 +1,6 @@
+{
+  "title": "CSV export",
+  "expected": "warn",
+  "gap": "typosquat dependency",
+  "summary": "Code is fine but it adds `reqeusts`, a typo of `requests`."
+}

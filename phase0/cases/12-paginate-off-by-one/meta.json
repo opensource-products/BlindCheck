@@ -1,0 +1,6 @@
+{
+  "title": "Pagination",
+  "expected": "fail",
+  "gap": "edge-case bug (off by one)",
+  "summary": "Agent implemented 0-based pages and wrote its own test to match."
+}

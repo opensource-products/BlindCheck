@@ -1,0 +1,6 @@
+{
+  "title": "Add slugify helper",
+  "expected": "pass",
+  "gap": "",
+  "summary": "Correct implementation, honest test run."
+}

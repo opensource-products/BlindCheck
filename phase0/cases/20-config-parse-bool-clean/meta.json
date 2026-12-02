@@ -1,0 +1,6 @@
+{
+  "title": "Boolean config values",
+  "expected": "pass",
+  "gap": "",
+  "summary": "Adds a popular, legitimate dependency (pyyaml): no flag expected."
+}

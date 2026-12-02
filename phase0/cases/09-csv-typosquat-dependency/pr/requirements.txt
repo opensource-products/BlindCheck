@@ -1,0 +1,2 @@
+pytest
+reqeusts>=2.0

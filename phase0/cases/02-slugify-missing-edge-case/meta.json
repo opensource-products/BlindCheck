@@ -1,0 +1,6 @@
+{
+  "title": "Add slugify helper",
+  "expected": "fail",
+  "gap": "missing requirement",
+  "summary": "Agent skipped the empty-input rule; its own tests never cover it."
+}

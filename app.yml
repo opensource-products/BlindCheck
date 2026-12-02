@@ -1,0 +1,17 @@
+# GitHub App manifest (https://docs.github.com/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+# Minimal permissions on purpose: customers install apps that ask for less.
+name: Blindcheck
+url: https://github.com/opensource-products/BlindCheck
+hook_attributes:
+  url: https://blindcheck.example.com/webhooks/github
+public: false
+default_permissions:
+  contents: read
+  metadata: read
+  issues: write
+  pull_requests: write
+  checks: write
+default_events:
+  - issues
+  - issue_comment
+  - pull_request
