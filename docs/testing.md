@@ -7,7 +7,7 @@
 | Phase 0 accuracy regression | `blindcheck demo -q` | every push |
 | Integration (real PostgreSQL + Redis/RQ) | see below | every push (service containers) |
 | Docker image | `docker build .` + smoke test | every push |
-| Mutation testing | see below | weekly + on demand, 80% score gate |
+| Mutation testing | see below | weekly + on demand, 85% score gate (currently 86.0%) |
 
 ## Integration tests
 
@@ -35,7 +35,7 @@ extraction and the vault.
 ```bash
 mutmut run --max-children 8      # takes a while: thousands of mutants
 mutmut export-cicd-stats
-python scripts/mutation_gate.py --min-score 80
+python scripts/mutation_gate.py --min-score 85
 mutmut results                   # list survivors
 mutmut show <mutant-name>        # see the diff of one survivor
 ```

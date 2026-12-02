@@ -3,7 +3,7 @@
 
 Run after `mutmut run` and `mutmut export-cicd-stats`:
 
-    python scripts/mutation_gate.py --min-score 80
+    python scripts/mutation_gate.py --min-score 85
 
 Score = killed / (killed + survived + no_tests). Timeouts count as killed (the mutant made tests hang,
 so tests noticed it); skipped and suspicious mutants are excluded.
@@ -26,7 +26,7 @@ def score(stats: dict) -> float:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--stats", default="mutants/mutmut-cicd-stats.json")
-    parser.add_argument("--min-score", type=float, default=80.0)
+    parser.add_argument("--min-score", type=float, default=85.0)
     args = parser.parse_args(argv)
     path = Path(args.stats)
     if not path.exists():
