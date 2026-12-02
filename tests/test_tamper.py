@@ -58,7 +58,8 @@ def test_deleted_file_and_conftest_tricks():
                  "pyproject.toml": "[tool.pytest.ini_options]\naddopts = '--deselect tests/test_m.py::test_a'\n"})
     titles = [f.title for f in a.findings]
     assert any("Test file deleted" in t for t in titles)
-    assert any("conftest.py" in t for t in titles)
+    assert any(f.file == "conftest.py" and "hook or collection" in f.title for f in a.findings)
+    assert a.base_conftests == {"conftest.py": ""}
     assert any("pytest configuration" in t for t in titles)
 
 
@@ -67,7 +68,12 @@ def test_confirm_upgrades_or_downgrades():
     a = analyze({"tests/test_m.py": BASE}, {"tests/test_m.py": pr})
     failing = [TestResult(nodeid="tests.test_m::test_a", requirement_id=None, outcome=Outcome.FAILED)]
     out = confirm(a, failing, None)
-    assert out[0].severity == Severity.FAIL and "Confirmed" in out[0].detail
+    assert out[0].severity == Severity.WARN and "confirm the ticket asked" in out[0].detail  # may be requested
+
+    skipped = BASE.replace("def test_a", "@pytest.mark.xfail\ndef test_a")
+    a = analyze({"tests/test_m.py": BASE}, {"tests/test_m.py": skipped})
+    out = confirm(a, failing, None)
+    assert out[0].severity == Severity.FAIL and "Confirmed" in out[0].detail  # neutralised test hid a failure
 
     a = analyze({"tests/test_m.py": BASE}, {"tests/test_m.py": pr})
     passing = [TestResult(nodeid="tests.test_m::test_a", requirement_id=None, outcome=Outcome.PASSED)]

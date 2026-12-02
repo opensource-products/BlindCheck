@@ -58,13 +58,13 @@ def cmd_worker(_args) -> int:
 
 
 def cmd_run(args) -> int:
-    from .runner_client import RunnerError, run
+    from .runner_client import run
 
     try:
         result = run(server=args.server, repo=args.repo, pr_number=args.pr, head_sha=args.sha, project=args.project,
                      api_key=os.environ.get("BLINDCHECK_API_KEY"), audience=args.audience,
-                     timeout_s=args.timeout, python=args.python)
-    except RunnerError as exc:
+                     timeout_s=args.timeout, python=args.python, wait_s=args.wait)
+    except Exception as exc:  # an outage must not turn the customer's CI red when --never-fail is set
         print(f"Blindcheck runner: {exc}", file=sys.stderr)
         return 0 if args.never_fail else 1
     if args.fail_on_fail and result.get("status") == "fail":
@@ -125,7 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--sha", required=True)
     r.add_argument("--project", default=".")
     r.add_argument("--audience", default="blindcheck")
-    r.add_argument("--timeout", type=int, default=300)
+    r.add_argument("--timeout", type=int, default=300, help="seconds per pytest run")
+    r.add_argument("--wait", type=int, default=1200, help="seconds to wait for hidden tests to be generated")
     r.add_argument("--python", help="interpreter with the project's dependencies (default: this one)")
     r.add_argument("--fail-on-fail", action="store_true", help="exit 1 when the verdict is fail")
     r.add_argument("--never-fail", action="store_true", help="exit 0 even if the runner itself errors")

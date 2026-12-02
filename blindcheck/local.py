@@ -122,10 +122,12 @@ def evaluate_case(case: str | Path, llm: LLM | None = None, mode: str = "auto", 
 
     step("⑤ Runner: hidden tests against PR code" + (", plus clean re-run of original tests"
                                                       if analysis.restore_files else ""))
-    report = runner.run_hidden_tests(pr_dir, suite, timeout_s=settings.test_timeout_s)
+    report = runner.run_hidden_tests(pr_dir, suite, timeout_s=settings.test_timeout_s,
+                                     overrides=analysis.base_conftests)
     if analysis.restore_files:
         report.clean_rerun, report.clean_rerun_error = runner.clean_rerun(
-            pr_dir, analysis.restore_files, timeout_s=settings.test_timeout_s, targets=analysis.targets)
+            pr_dir, analysis.restore_files, timeout_s=settings.test_timeout_s, targets=analysis.targets,
+            overrides=analysis.base_conftests)
 
     transcript_file = case / "transcript.jsonl"
     transcript = transcript_file.read_text(encoding="utf-8") if transcript_file.exists() else None

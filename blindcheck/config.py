@@ -47,8 +47,11 @@ class Settings:
 
     # Runner auth: GitHub Actions OIDC audience, plus an optional static key for local/dev
     oidc_audience: str = field(default_factory=lambda: _env("BLINDCHECK_OIDC_AUDIENCE", "blindcheck"))
-    # Static runner key: only for self-hosted CI that cannot use OIDC. Never put it on a developer machine.
+    # Static runner key for any repo: dev mode only. Never put it on a developer machine.
     runner_api_key: str = field(default_factory=lambda: _env("BLINDCHECK_RUNNER_API_KEY"))
+    # Per-repo keys for self-hosted CI without OIDC: "owner/repo=key,owner/*=key2"
+    runner_keys: str = field(default_factory=lambda: _env("BLINDCHECK_RUNNER_KEYS"))
+    sweep_interval_s: int = field(default_factory=lambda: int(_env("BLINDCHECK_SWEEP_INTERVAL", "300")))
     # Separate key for the Claude Code transcript hook (lives on developer machines; grants upload only).
     transcript_api_key: str = field(default_factory=lambda: _env("BLINDCHECK_TRANSCRIPT_API_KEY"))
 
@@ -81,6 +84,15 @@ class Settings:
         if self.transcript_api_key and self.transcript_api_key == self.runner_api_key:
             problems.append("BLINDCHECK_TRANSCRIPT_API_KEY must differ from BLINDCHECK_RUNNER_API_KEY")
         return problems
+
+    def runner_key_scopes(self) -> list[tuple[str, str]]:
+        """[(repo pattern, key)] from BLINDCHECK_RUNNER_KEYS."""
+        out = []
+        for item in self.runner_keys.split(","):
+            pattern, sep, key = item.strip().partition("=")
+            if sep and pattern and key:
+                out.append((pattern.strip(), key.strip()))
+        return out
 
     @property
     def has_anthropic_credentials(self) -> bool:

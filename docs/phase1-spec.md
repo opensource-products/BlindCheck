@@ -97,11 +97,14 @@ memory only to extract the interface and diff the test and dependency files, the
 | All hidden tests for a requirement pass | ✅ pass | |
 | Any hidden test for it fails | ❌ fail | **fail** |
 | Test could not run (timeout, import, fixture or environment error), requirement not testable, no valid test | ❔ could not verify | warn (or could-not-verify if nothing was verified) |
-| Test weakened, skipped or deleted **and** that same original test fails on the new code (clean re-run of only the touched tests) | ❌ tamper confirmed | **fail** |
-| Only expected values changed, and the original fails | ⚠️ warn: "confirm the ticket asked for this" | warn |
+| Test kept but neutralised (new `skip`/`xfail`, always-true assert) **and** that same original test fails on the new code (clean re-run of only the touched tests) | ❌ tamper confirmed | **fail** |
+| Test deleted, renamed, shortened or re-valued, and the original fails | ⚠️ warn: "confirm the ticket asked to change this behaviour" (a ticket that changes behaviour makes old tests fail on purpose) | warn |
+| Original test fails only because the API it used was removed (`AttributeError`, `ImportError`) | ⚠️ unconfirmed | warn |
+| PR adds pytest hooks or collection changes (`pytest_runtest_*`, `hookwrapper`, `collect_ignore`, `-p` in addopts), `sitecustomize.py`/`.pth`, or edits a CI workflow | ⚠️ warn; hidden tests and the clean re-run use the **base** `conftest.py` files | warn |
 | Test weakened, but the original still passes | ℹ️ info | none |
 | Claim without evidence, piped/`|| true` evidence, failures in the log, edits after the last run | ⚠️ warn | warn |
-| New dependency: near-typo of a popular package, not on PyPI, new (<90 days) or rarely downloaded (<1k/month) | ⚠️ warn | warn |
+| New direct dependency (lock files ignored): near-typo of a popular package, not on PyPI, new (<90 days) or rarely downloaded (<1k/month); at most 25 PyPI lookups, 60 s overall | ⚠️ warn | warn |
+| The runner never reports (fork PR without OIDC, failed CI, lost job) | check closed by the sweeper after 45 min | could not verify |
 
 GitHub check conclusions: pass → `success`, fail → `failure`, warn and could-not-verify → `neutral`.
 Principle from the plan: **when unsure, "could not verify", never "fail"**.
@@ -110,8 +113,11 @@ Principle from the plan: **when unsure, "could not verify", never "fail"**.
 
 - Webhooks are verified with `X-Hub-Signature-256`. Without a secret the server refuses webhooks unless
   `BLINDCHECK_DEV=1`.
-- Runner endpoints require an OIDC token whose `repository` claim matches the request, then a short-lived
-  HMAC token scoped to one verification.
+- Runner endpoints require an OIDC token whose `repository` claim matches the request (or, for self-hosted CI,
+  a key from `BLINDCHECK_RUNNER_KEYS` scoped to repositories), then a short-lived HMAC token scoped to one
+  verification. The global `BLINDCHECK_RUNNER_API_KEY` works only in dev mode.
+- Docstrings from the code under test reach the model marked as untrusted. The prompt forbids taking expected
+  values or skip decisions from them.
 - Hidden tests are encrypted at rest and only exist in plain text inside the runner's temp directory.
 - Paths from the API are confined to the checkout (no `../` writes).
 - The Claude Code hook uses only the standard library and never blocks the agent. It authenticates with a

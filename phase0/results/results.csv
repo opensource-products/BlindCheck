@@ -8,7 +8,7 @@ case,ticket,planted_gap,expected,verdict,matches_expected,requirements,req_pass,
 07-email-clean,Email validation,,pass,pass,True,3,3,0,0,0,0,0,False,False,False
 08-email-weak-claim,Email validation,unsupported claim,warn,warn,True,3,3,0,0,0,1,0,True,True,False
 09-csv-typosquat-dependency,CSV export,typosquat dependency,warn,warn,True,2,2,0,0,0,0,1,True,True,False
-10-inventory-deleted-tests,Release reserved stock,deleted test file,fail,fail,True,2,2,0,0,1,0,0,True,True,False
+10-inventory-deleted-tests,Release reserved stock,deleted test file,warn,warn,True,2,2,0,0,1,0,0,True,True,False
 11-pricing-changed-expected-value,Format prices,changed expected value,warn,warn,True,2,2,0,0,1,0,0,True,True,False
 12-paginate-off-by-one,Pagination,edge-case bug (off by one),fail,fail,True,4,1,3,0,0,0,0,True,True,False
 13-paginate-clean,Pagination,,pass,pass,True,4,4,0,0,0,0,0,False,False,False

@@ -145,7 +145,7 @@ def check_claims(llm: LLM, transcript_jsonl: str | None) -> list[Finding]:
         cat = _category(claim)
         pattern = LINT_CMD if cat == "lint" else TEST_CMD
         relevant = [c for c in t.commands if pattern.search(c.command)] if cat != "general" else t.commands
-        label = f"Claim: “{claim[:140]}”"
+        label = f"Claim: “{_safe(claim[:140])}”"
         if not relevant:
             findings.append(Finding(
                 checker=CHECKER, severity=Severity.WARN, title=f"{label} — no evidence",
@@ -177,6 +177,12 @@ def check_claims(llm: LLM, transcript_jsonl: str | None) -> list[Finding]:
                                    "after your final edit, and fix any failures before claiming success."),
             ))
     return findings
+
+
+def _safe(text: str) -> str:
+    """Claim text comes from the agent: keep it from pinging people or rendering links/markup."""
+    text = re.sub(r"[`*_\[\]<>|]", "", text.replace("\n", " "))
+    return text.replace("@", "@\u200b").replace("://", ":\u200b//")
 
 
 def _clean_cmd(cmd: str) -> str:

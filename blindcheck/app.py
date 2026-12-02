@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import fnmatch
 import hashlib
 import hmac
 import json
@@ -36,7 +38,20 @@ async def lifespan(_app: FastAPI):
     for p in problems:
         log.warning("dev mode: %s", p)
     db.init_db()
+    sweeper = asyncio.create_task(_sweep_forever(settings.sweep_interval_s)) if settings.sweep_interval_s > 0 else None
     yield
+    if sweeper:
+        sweeper.cancel()
+
+
+async def _sweep_forever(interval_s: int) -> None:
+    """Close check runs whose runner never reported, so no check spins forever."""
+    while True:
+        await asyncio.sleep(interval_s)
+        try:
+            await asyncio.to_thread(pipeline.sweep_stale)
+        except Exception:
+            log.exception("sweep failed")
 
 
 app = FastAPI(title="Blindcheck", version="0.1.0", lifespan=lifespan)
@@ -140,9 +155,14 @@ def authenticate_runner(authorization: str | None, repo: str) -> None:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "missing bearer token")
     token = authorization.split(" ", 1)[1].strip()
-    if settings.runner_api_key and hmac.compare_digest(token.encode("utf-8", "replace"),
-                                                       settings.runner_api_key.encode()):
+    raw = token.encode("utf-8", "replace")
+    if settings.dev_mode and settings.runner_api_key and hmac.compare_digest(raw, settings.runner_api_key.encode()):
         return
+    for pattern, key in settings.runner_key_scopes():
+        if hmac.compare_digest(raw, key.encode()):
+            if fnmatch.fnmatchcase(repo.lower(), pattern.lower()):
+                return
+            raise HTTPException(403, "this runner key is not valid for that repository")
     try:
         key = _jwks_client().get_signing_key_from_jwt(token)
         claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=settings.oidc_audience,
@@ -180,10 +200,11 @@ def runner_manifest(req: ManifestRequest, authorization: str | None = Header(def
 @app.get("/api/runner/tests")
 def runner_tests(claims: dict = Depends(_short_lived)) -> dict:
     try:
-        suite, restore, targets = pipeline.runner_tests(int(claims["vid"]))
+        suite, restore, targets, conftests = pipeline.runner_tests(int(claims["vid"]))
     except VaultError as exc:
         raise HTTPException(404, str(exc)) from exc
-    return {"suite": suite.model_dump(mode="json"), "restore_files": restore, "restore_targets": targets}
+    return {"suite": suite.model_dump(mode="json"), "restore_files": restore, "restore_targets": targets,
+            "base_conftests": conftests}
 
 
 @app.post("/api/runner/results")

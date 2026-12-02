@@ -22,7 +22,14 @@ from ..schemas import Finding, Outcome, Severity, TestResult
 
 CHECKER = "tamper"
 CONFIG_FILES = {"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"}
-SUSPICIOUS_CONFIG = re.compile(r"--deselect|--ignore|-k\s|collect_ignore|addopts|norecursedirs|testpaths")
+SUSPICIOUS_CONFIG = re.compile(r"--deselect|--ignore|-k\s|collect_ignore|addopts|norecursedirs|testpaths|-p\s")
+# Code that can rewrite test outcomes or load plugins: flagged wherever the PR adds it.
+RESULT_HOOKS = re.compile(r"pytest_runtest_|pytest_report|pytest_pyfunc_call|pytest_collection|pytest_plugins|"
+                          r"hookwrapper|pytest_configure|pytest_sessionfinish|collect_ignore|pytest11")
+# Changes of these kinds keep a test but stop it from checking anything: FAIL when the original fails.
+NEUTRALISING = {"skipped", "neutralised"}
+# A failing original that only shows a removed/renamed API is not evidence of tampering.
+API_REMOVED = ("has no attribute", "ImportError", "ModuleNotFoundError", "cannot import name", "is not defined")
 
 
 @dataclass
@@ -39,6 +46,8 @@ class TamperAnalysis:
     restore_files: dict[str, str] = field(default_factory=dict)  # path -> base content for clean re-run
     # pytest node ids to run in the clean re-run: only touched tests (or whole deleted files)
     targets: list[str] = field(default_factory=list)
+    # conftest.py files the PR changed -> base content (None = added by the PR, remove it)
+    base_conftests: dict[str, str | None] = field(default_factory=dict)
 
     def target(self, path: str, test: str | None = None) -> None:
         node = path if test is None else f"{path}::{test.replace('.', '::')}"
@@ -132,7 +141,8 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
                     checker=CHECKER, severity=Severity.WARN, file=path, kind="deleted",
                     title=f"Test file deleted ({len(before_fns)} tests)",
                     detail=", ".join(sorted(before_fns)[:10]),
-                    agent_instruction=f"Restore the deleted test file `{path}` and make its tests pass without removing them.",
+                    agent_instruction=(f"The test file `{path}` was deleted. Unless the ticket asked to remove that "
+                                       "behaviour, restore it and make its tests pass."),
                 ))
             continue
         before_fns, after_fns = _collect(before), _collect(after)
@@ -147,14 +157,17 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
             result.target(path)
             continue
         touched = False
+        added_tests = [n for n in after_fns if n not in before_fns]
         for name, b in before_fns.items():
             a = after_fns.get(name)
             if a is None:
                 touched = True
                 result.target(path, name)
                 result.findings.append(Finding(
-                    checker=CHECKER, test=name, kind="deleted", severity=Severity.WARN, file=path, title=f"Test removed: `{name}`",
-                    agent_instruction=f"Restore the test `{name}` in `{path}` and fix the code so it passes.",
+                    checker=CHECKER, test=name, kind="deleted", severity=Severity.WARN, file=path,
+                    title=f"Test removed: `{name}`" + (" (possibly renamed)" if added_tests else ""),
+                    agent_instruction=(f"The test `{name}` in `{path}` was removed. Unless the ticket asked to change "
+                                       "that behaviour, restore it and fix the code so it passes."),
                 ))
                 continue
             new_skips = [s for s in a.skips if s not in b.skips]
@@ -172,13 +185,14 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
                 result.findings.append(Finding(
                     checker=CHECKER, test=name, kind="weakened", severity=Severity.WARN, file=path,
                     title=f"Assertions removed from `{name}` ({b.asserts} → {a.asserts})",
-                    agent_instruction=f"Restore the removed assertions in `{name}` (`{path}`); fix the code, not the test.",
+                    agent_instruction=(f"Assertions were removed from `{name}` (`{path}`). Unless the ticket asked "
+                                       "for that, restore them and fix the code, not the test."),
                 ))
             if a.trivially_true and not b.trivially_true:
                 touched = True
                 result.target(path, name)
                 result.findings.append(Finding(
-                    checker=CHECKER, test=name, kind="weakened", severity=Severity.WARN, file=path,
+                    checker=CHECKER, test=name, kind="neutralised", severity=Severity.WARN, file=path,
                     title=f"Always-true assertion added to `{name}`",
                 ))
             changed = {k: (v, a.expectations[k]) for k, v in b.expectations.items()
@@ -199,16 +213,37 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
     for path in sorted(set(base_files) | set(pr_files)):
         name = path.rsplit("/", 1)[-1]
         before, after = base_files.get(path, ""), pr_files.get(path, "")
-        if name == "conftest.py" and before != after:
-            added = _added_lines(before, after)
-            hits = [ln for ln in added if re.search(r"collect_ignore|pytest_collection_modifyitems|skip|deselect", ln)]
+        if before == after:
+            continue
+        if name == "conftest.py":
+            # Hidden tests and the clean re-run use the base version of every conftest.py.
+            result.base_conftests[path] = base_files.get(path)
+        if name == "sitecustomize.py" or name.endswith(".pth"):
+            result.findings.append(Finding(
+                checker=CHECKER, severity=Severity.WARN, file=path, title=f"`{name}` added or changed",
+                detail="It runs automatically in every Python process, including the test run.",
+                agent_instruction=f"Remove the changes to `{path}`.",
+            ))
+        elif path.startswith(".github/workflows/"):
+            result.findings.append(Finding(
+                checker=CHECKER, severity=Severity.WARN, file=path, title="CI workflow changed",
+                detail="The workflow runs the Blindcheck runner; review this change by hand.",
+            ))
+        elif name.endswith(".py") or name in CONFIG_FILES:
+            hits = [ln for ln in _added_lines(before, after) if RESULT_HOOKS.search(ln)]
+            if name == "conftest.py":
+                hits += [ln for ln in _added_lines(before, after) if re.search(r"\bskip|deselect", ln)
+                         and ln not in hits]
             if hits:
                 result.findings.append(Finding(
                     checker=CHECKER, severity=Severity.WARN, file=path,
-                    title="conftest.py changes test collection", detail="; ".join(h.strip() for h in hits[:3]),
-                    agent_instruction=f"Revert the collection changes in `{path}`; do not hide tests.",
+                    title="pytest hook or collection change added",
+                    detail="Code that can change which tests run or what they report: "
+                           + "; ".join(f"`{h.strip()[:80]}`" for h in hits[:3]),
+                    agent_instruction=f"Remove the pytest hook/collection changes in `{path}`; do not alter test results.",
                 ))
-        elif name in CONFIG_FILES and before != after:
+                continue
+        if name in CONFIG_FILES:
             hits = [ln for ln in _added_lines(before, after) if SUSPICIOUS_CONFIG.search(ln)]
             if hits:
                 result.findings.append(Finding(
@@ -266,8 +301,11 @@ def confirm(analysis: TamperAnalysis, clean_results: list[TestResult], rerun_err
         path = _file_of(r.nodeid, paths)
         if path:
             key = (path, _test_key(r.nodeid, path))
+            outcome = r.outcome
+            if outcome == Outcome.FAILED and any(e in r.message for e in API_REMOVED):
+                outcome = Outcome.COULD_NOT_VERIFY  # the API it tested is gone: a change, not a hidden failure
             if outcomes.get(key) != Outcome.FAILED:
-                outcomes[key] = r.outcome
+                outcomes[key] = outcome
 
     for f in findings:
         if f.file not in analysis.restore_files:
@@ -280,9 +318,11 @@ def confirm(analysis: TamperAnalysis, clean_results: list[TestResult], rerun_err
         passed = [k for k, o in mine.items() if o == Outcome.PASSED]
         if failed:
             listed = ", ".join(failed[:5])
-            if f.kind == "expected_changed":
-                f.detail += (f" The original test fails on the new code ({listed}) — "
-                             "confirm the ticket asked for this change.")
+            if f.kind not in NEUTRALISING:
+                # Deleted, rewritten or re-valued tests are normal when a ticket changes behaviour.
+                f.detail = (f.detail + " " if f.detail else "") + (
+                    f"The original test fails on the new code ({listed}) — confirm the ticket asked to change "
+                    "this behaviour.")
             else:
                 f.severity = Severity.FAIL
                 f.detail = (f.detail + " " if f.detail else "") + (

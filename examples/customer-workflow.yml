@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # Pin a tag once one exists. Until the MVP is merged to main, use the branch it lives on, e.g. @dev.
+      # The runner is installed from the same repository and ref as this action.
       - uses: opensource-products/BlindCheck/action@main
         with:
           server: https://blindcheck.example.com   # your Blindcheck server

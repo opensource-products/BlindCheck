@@ -33,11 +33,14 @@ class GitHubAPI(Protocol):
     def update_check_run(self, repo: str, check_run_id: int, status: str, title: str, summary: str,
                          conclusion: str | None = None, text: str | None = None) -> None: ...
     def snapshot(self, repo: str, sha: str) -> dict[str, str]: ...
+    def merge_base(self, repo: str, base: str, head: str) -> str | None: ...
 
 
 def keep_in_snapshot(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
-    if name == "Pipfile":
+    if name in {"Pipfile", "sitecustomize.py"} or name.endswith(".pth"):
+        return True
+    if path.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")):
         return True
     return name.endswith(SNAPSHOT_SUFFIXES) and (name.endswith(".py") or is_dependency_file(path) or name in {
         "pytest.ini", "setup.cfg", "tox.ini", "pyproject.toml"})
@@ -147,6 +150,10 @@ class GitHubClient:
             body["conclusion"] = conclusion
         self._req("PATCH", f"/repos/{repo}/check-runs/{check_run_id}", json=body)
 
+    def merge_base(self, repo, base, head):
+        data = self._req("GET", f"/repos/{repo}/compare/{base}...{head}").json()
+        return (data.get("merge_base_commit") or {}).get("sha")
+
     def snapshot(self, repo, sha):
         chunks, size = [], 0
         with self.http.stream("GET", f"/repos/{repo}/tarball/{sha}") as r:
@@ -167,6 +174,7 @@ class FakeGitHub:
         self.comments: dict[int, dict] = {}
         self.check_runs: dict[int, dict] = {}
         self.trees: dict[tuple[str, str], dict[str, str]] = {}
+        self.merge_bases: dict[tuple[str, str, str], str] = {}
         self._next = 1000
 
     def _id(self) -> int:
@@ -204,6 +212,9 @@ class FakeGitHub:
 
     def snapshot(self, repo, sha):
         return dict(self.trees.get((repo, sha), {}))
+
+    def merge_base(self, repo, base, head):
+        return self.merge_bases.get((repo, base, head), base)
 
     def comments_on(self, repo: str, number: int) -> list[str]:
         return [c["body"] for c in self.comments.values() if c["repo"] == repo and c["number"] == number]

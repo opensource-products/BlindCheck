@@ -90,7 +90,10 @@ checker query PyPI.
    trial only, `BLINDCHECK_DEV=1` relaxes that.
 4. **Install the App** on a test repository that has a Python project with pytest.
 5. **Add the workflow.** Copy `examples/customer-workflow.yml` to `.github/workflows/blindcheck.yml` in the
-   test repo and set `server:` to your URL.
+   test repo and set `server:` to your URL. The `uses:` line must point at a ref that contains this code:
+   `@main` only works after the MVP is merged. Until then, use the branch it's on (for example `@dev` on
+   your fork). Fork PRs get no OIDC token, so Blindcheck can't run on them. Their check closes as "could not
+   verify" after 45 minutes.
 6. **Optional: claim checking.** Copy `hooks/upload_transcript.py` into the repo, register it as a Claude Code
    `Stop` hook (instructions are in the file), and set `BLINDCHECK_URL` and `BLINDCHECK_TRANSCRIPT_KEY`
    (= the server's `BLINDCHECK_TRANSCRIPT_API_KEY`) on the developer's machine. That key can only upload

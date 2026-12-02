@@ -24,8 +24,11 @@ ENV_ERRORS = ("ModuleNotFoundError", "ImportError", "No module named", "fixture 
               "ConnectionRefusedError", "async def functions are not natively supported",
               "ImproperlyConfigured", "DJANGO_SETTINGS_MODULE")
 # A generated test calling the interface with the wrong signature is a test bug, not a code bug.
-SIGNATURE_ERRORS = re.compile(r"TypeError: .*(unexpected keyword argument|required positional argument|"
-                              r"positional arguments? but \d+ (?:was|were) given|object is not callable)")
+SIGNATURE_ERRORS = re.compile(
+    r"TypeError: .*(unexpected keyword argument|required positional argument|required keyword-only argument|"
+    r"got multiple values for argument|positional arguments? but \d+ (?:was|were) given|object is not callable)"
+    # a guessed attribute on a project object (not None: None usually means a real bug)
+    r"|AttributeError: '(?!NoneType)[A-Za-z_][\w.]*' object has no attribute")
 HIDDEN_DIR = "_blindcheck_hidden"
 COPY_IGNORE = shutil.ignore_patterns(".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache")
 
@@ -108,8 +111,21 @@ def _trim(msg: str, limit: int = 600) -> str:
     return msg if len(msg) <= limit else msg[: limit - 3] + "..."
 
 
+def apply_overrides(copy: Path, overrides: dict[str, str | None] | None) -> None:
+    """Write base versions of files (conftest.py) into a copy; None removes a file the PR added."""
+    for rel, content in (overrides or {}).items():
+        dest = (copy / rel).resolve()
+        if not dest.is_relative_to(copy.resolve()):
+            continue  # refuse paths escaping the repo
+        if content is None:
+            dest.unlink(missing_ok=True)
+        else:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
+
+
 def run_hidden_tests(project: str | Path, suite: GeneratedSuite, timeout_s: int = 120,
-                     python: str | None = None) -> RunReport:
+                     python: str | None = None, overrides: dict[str, str | None] | None = None) -> RunReport:
     """Run hidden tests inside a throwaway copy of the project, then delete the copy.
 
     Running inside the copy means the project's pytest config (pytest.ini / pyproject) and
@@ -122,6 +138,7 @@ def run_hidden_tests(project: str | Path, suite: GeneratedSuite, timeout_s: int 
     with tempfile.TemporaryDirectory(prefix="bc-hidden-") as tmp:  # hidden tests never outlive the run
         copy = Path(tmp) / "repo"
         shutil.copytree(project, copy, ignore=COPY_IGNORE)
+        apply_overrides(copy, overrides)  # never run hidden tests under conftest code the PR changed
         hidden = copy / HIDDEN_DIR
         hidden.mkdir()
         for t in suite.tests:
@@ -136,7 +153,8 @@ def run_hidden_tests(project: str | Path, suite: GeneratedSuite, timeout_s: int 
 
 
 def clean_rerun(project: str | Path, base_tests: dict[str, str], timeout_s: int = 120,
-                python: str | None = None, targets: list[str] | None = None) -> tuple[list[TestResult], str | None]:
+                python: str | None = None, targets: list[str] | None = None,
+                overrides: dict[str, str | None] | None = None) -> tuple[list[TestResult], str | None]:
     """Step 22: restore base versions of touched test files and run the touched tests on the PR code.
 
     `targets` are pytest node ids (file::test); when omitted, the restored files are run whole.
@@ -148,6 +166,7 @@ def clean_rerun(project: str | Path, base_tests: dict[str, str], timeout_s: int 
     with tempfile.TemporaryDirectory(prefix="bc-rerun-") as tmp:
         copy = Path(tmp) / "repo"
         shutil.copytree(project, copy, ignore=COPY_IGNORE)
+        apply_overrides(copy, overrides)
         restored = []
         for rel, content in base_tests.items():
             dest = (copy / rel).resolve()

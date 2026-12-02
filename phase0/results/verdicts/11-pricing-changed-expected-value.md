@@ -10,7 +10,7 @@ _2/2 requirements verified, 0 failed, 0 could not verify; 1 warning_
 | ✅ | R2 | Zero: `format_price(0)` returns `"$0.00"` | 1 hidden test passed |
 
 ### Test tampering
-- ⚠️ **Expected values changed in `test_tax`** (`tests/test_money.py`) — `tax(100)`: `8.0` → `10.0` The original test fails on the new code (test_tax) — confirm the ticket asked for this change.
+- ⚠️ **Expected values changed in `test_tax`** (`tests/test_money.py`) — `tax(100)`: `8.0` → `10.0` The original test fails on the new code (test_tax) — confirm the ticket asked to change this behaviour.
 
 ### Agent claims
 - ℹ️ **No session transcript uploaded** — Install the Claude Code hook to enable claim checking.

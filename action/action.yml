@@ -16,8 +16,13 @@ inputs:
     description: Command that installs the project's dependencies (empty = auto-detect)
     default: ""
   blindcheck-package:
-    description: pip requirement for the Blindcheck runner
-    default: "blindcheck @ git+https://github.com/opensource-products/BlindCheck@main"
+    description: >-
+      pip requirement for the Blindcheck runner. Empty = install from the same repository and ref as this
+      action (so `uses: owner/BlindCheck/action@v1` installs runner v1).
+    default: ""
+  wait:
+    description: Seconds to wait for the server to finish generating hidden tests
+    default: "1200"
   timeout:
     description: Seconds allowed per pytest run
     default: "300"
@@ -50,10 +55,18 @@ runs:
 
     - name: Install Blindcheck runner (isolated venv)
       shell: bash
+      env:
+        ACTION_REPO: ${{ github.action_repository }}
+        ACTION_REF: ${{ github.action_ref }}
       run: |
         set -euo pipefail
         python -m venv "$RUNNER_TEMP/blindcheck"
-        "$RUNNER_TEMP/blindcheck/bin/pip" install --quiet "${{ inputs.blindcheck-package }}"
+        pkg="${{ inputs.blindcheck-package }}"
+        if [ -z "$pkg" ]; then
+          pkg="blindcheck @ git+https://github.com/${ACTION_REPO:-opensource-products/BlindCheck}@${ACTION_REF:-main}"
+        fi
+        echo "Installing Blindcheck runner: $pkg"
+        "$RUNNER_TEMP/blindcheck/bin/pip" install --quiet "$pkg"
 
     - name: Run hidden acceptance tests
       shell: bash
@@ -63,7 +76,7 @@ runs:
         set -euo pipefail
         args=(run --server "${{ inputs.server }}" --repo "${{ github.repository }}"
               --pr "${{ github.event.pull_request.number }}" --sha "${{ github.event.pull_request.head.sha }}"
-              --python "$BC_PROJECT_PYTHON" --timeout "${{ inputs.timeout }}")
+              --python "$BC_PROJECT_PYTHON" --timeout "${{ inputs.timeout }}" --wait "${{ inputs.wait }}")
         if [ "${{ inputs.fail-on-fail }}" = "true" ]; then args+=(--fail-on-fail); fi
         if [ "${{ inputs.fail-on-error }}" != "true" ]; then args+=(--never-fail); fi
         "$RUNNER_TEMP/blindcheck/bin/blindcheck" "${args[@]}"

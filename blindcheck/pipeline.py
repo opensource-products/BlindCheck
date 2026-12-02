@@ -43,8 +43,9 @@ from .verdict import LABEL, VERDICT_MARKER, build_verdict, check_conclusion
 log = logging.getLogger("blindcheck.pipeline")
 
 LINK = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)", re.IGNORECASE)
-# "issue-12-x", "gh-12", "fix/12-slugify", "feature/12" (a bare leading number like "2024-cleanup" is not a link)
-BRANCH_LINK = re.compile(r"(?:(?:^|/)(?:issue|gh|ticket)[-_]?|/)(\d+)(?:[-_]|$)", re.IGNORECASE)
+# Only explicit prefixes link a branch: "issue-12-x", "fix/issue-12", "gh-12", "ticket_12".
+# Plain numbers ("hotfix/2024-12-02", "feature/2024-cleanup") are never treated as issue links.
+BRANCH_LINK = re.compile(r"(?:^|[/_-])(?:issue|gh|ticket)[-_]?(\d+)(?:[-_/]|$)", re.IGNORECASE)
 
 
 # =========================================================================== pure helpers
@@ -109,7 +110,7 @@ def requirements_of(ticket: db.Ticket) -> list[Requirement]:
 
 def analysis_to_json(a: tamper_checker.TamperAnalysis) -> dict:
     return {"findings": [f.model_dump(mode="json") for f in a.findings], "restore_files": a.restore_files,
-            "targets": a.targets}
+            "targets": a.targets, "base_conftests": a.base_conftests}
 
 
 def analysis_from_json(d: dict | None) -> tamper_checker.TamperAnalysis:
@@ -118,6 +119,7 @@ def analysis_from_json(d: dict | None) -> tamper_checker.TamperAnalysis:
         findings=[Finding.model_validate(f) for f in d.get("findings", [])],
         restore_files=d.get("restore_files", {}),
         targets=d.get("targets", []),
+        base_conftests=d.get("base_conftests", {}),
     )
 
 
@@ -273,7 +275,13 @@ def handle_pull_request(repo: str, pr_number: int, head_sha: str, base_sha: str,
 
     try:
         head_files = gh.snapshot(repo, head_sha)
-        base_files = gh.snapshot(repo, base_sha) if base_sha else {}
+        diff_base = base_sha
+        if base_sha:
+            try:  # diff against where the branch started, not the moving tip of the base branch
+                diff_base = gh.merge_base(repo, base_sha, head_sha) or base_sha
+            except Exception:
+                log.warning("merge base lookup failed; diffing against the base tip")
+        base_files = gh.snapshot(repo, diff_base) if diff_base else {}
         vault = Vault()
         with tempfile.TemporaryDirectory(prefix="bc-head-") as tmp:
             root = write_tree(head_files, Path(tmp))
@@ -291,12 +299,18 @@ def handle_pull_request(repo: str, pr_number: int, head_sha: str, base_sha: str,
                 key = Vault.key_for(repo, pr_number, ihash)
                 vault.put_suite(key, suite)
                 skipped = suite.skipped_requirements
-        analysis, dep_findings = static_checks(base_files, head_files, offline=settings.offline)
-        del head_files, base_files  # customer code is not kept
+        analysis = tamper_checker.analyze(base_files, head_files)
     except Exception as exc:  # never leave a check run spinning
         log.exception("preparing verification %s failed", vid)
         _fail_verification(vid, gh, repo, check_run_id, f"Could not prepare hidden tests: {exc}")
         return vid
+    try:  # a slow or broken dependency lookup must not cost the PR its hidden tests
+        dep_findings = deps_checker.check_dependencies(base_files, head_files, offline=settings.offline)
+    except Exception as exc:
+        log.exception("dependency check failed")
+        dep_findings = [Finding(checker="dependencies", severity=Severity.INFO,
+                                title="Dependency check failed", detail=type(exc).__name__)]
+    del head_files, base_files  # customer code is not kept
 
     with db.session_scope() as s:
         v = s.get(db.Verification, vid)
@@ -357,14 +371,15 @@ def runner_manifest(repo: str, pr_number: int, head_sha: str) -> dict:
         }
 
 
-def runner_tests(verification_id: int) -> tuple[GeneratedSuite, dict[str, str], list[str]]:
+def runner_tests(verification_id: int) -> tuple[GeneratedSuite, dict[str, str], list[str], dict[str, str | None]]:
     with db.session_scope() as s:
         v = s.get(db.Verification, verification_id)
         if v is None or not v.vault_key:
             raise VaultError("verification has no tests")
         tamper = v.tamper or {}
         key, restore, targets = v.vault_key, tamper.get("restore_files", {}), tamper.get("targets", [])
-    return Vault().get_suite(key), restore, targets
+        conftests = tamper.get("base_conftests", {})
+    return Vault().get_suite(key), restore, targets, conftests
 
 
 def complete_verification(verification_id: int, report: RunReport) -> Verdict | None:
@@ -398,11 +413,20 @@ def complete_verification(verification_id: int, report: RunReport) -> Verdict | 
             detail=str(exc)[:300])], ticket_ref)
         verdict.status = Status.COULD_NOT_VERIFY
     gh = github_for(installation_id)
-    if is_latest:  # a late run for an older commit must not overwrite the current verdict
-        _upsert_comment(gh, repo, pr_number, VERDICT_MARKER, verdict.markdown, None)
-    if check_run_id:
-        gh.update_check_run(repo, check_run_id, "completed", f"Blindcheck: {LABEL[verdict.status]}",
-                            verdict.summary, conclusion=check_conclusion(verdict.status), text=verdict.markdown)
+    with db.session_scope() as s:  # record the verdict first, so a GitHub hiccup cannot lose it
+        v = s.get(db.Verification, verification_id)
+        assert v is not None
+        v.status = "completed"
+    try:  # the check run first: a failed comment must not leave the check spinning
+        if check_run_id:
+            gh.update_check_run(repo, check_run_id, "completed", f"Blindcheck: {LABEL[verdict.status]}",
+                                verdict.summary, conclusion=check_conclusion(verdict.status), text=verdict.markdown)
+    finally:
+        if is_latest:  # a late run for an older commit must not overwrite the current verdict
+            try:
+                _upsert_comment(gh, repo, pr_number, VERDICT_MARKER, verdict.markdown, None)
+            except Exception:
+                log.exception("posting the verdict comment failed")
     with db.session_scope() as s:
         v = s.get(db.Verification, verification_id)
         assert v is not None
@@ -412,6 +436,38 @@ def complete_verification(verification_id: int, report: RunReport) -> Verdict | 
     if verdict.status == Status.FAIL:
         log.info("verification %s failed", verification_id)
     return verdict
+
+
+RUNNER_REPORT_TIMEOUT_S = 45 * 60
+
+
+def sweep_stale(now=None) -> int:
+    """Close check runs whose runner never reported (fork PRs, failed CI, lost jobs).
+
+    'ready' for 45 min or 'generating' for 15 min -> completed / neutral "could not verify".
+    """
+    now = now or db.utcnow()
+    closed = 0
+    with db.session_scope() as s:
+        rows = s.scalars(select(db.Verification).where(db.Verification.status.in_(("ready", "generating")))).all()
+        stale = []
+        for v in rows:
+            updated = v.updated_at if v.updated_at.tzinfo else v.updated_at.replace(tzinfo=now.tzinfo)
+            limit = RUNNER_REPORT_TIMEOUT_S if v.status == "ready" else STUCK_AFTER_S
+            if (now - updated).total_seconds() > limit:
+                reason = ("The Blindcheck runner did not report (is the workflow installed? fork PRs get no "
+                          "OIDC token)." if v.status == "ready" else "Preparing hidden tests did not finish.")
+                v.status, v.error = "error", reason
+                stale.append((v.repo, v.installation_id, v.check_run_id, reason))
+    for repo, installation_id, check_run_id, reason in stale:
+        try:
+            if check_run_id:
+                github_for(installation_id).update_check_run(repo, check_run_id, "completed", "Could not verify",
+                                                             reason, conclusion="neutral")
+            closed += 1
+        except Exception:
+            log.exception("could not close stale check run %s", check_run_id)
+    return closed
 
 
 def store_transcript(repo: str, branch: str, content: str) -> int:

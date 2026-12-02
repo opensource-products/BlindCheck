@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -22,6 +23,8 @@ from ..schemas import Finding, Severity
 CHECKER = "dependencies"
 REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 NEW_PACKAGE_DAYS = 90
+MAX_LOOKUPS = 25
+LOOKUP_DEADLINE_S = 60
 LOW_DOWNLOADS = 1000  # per month
 
 
@@ -187,14 +190,29 @@ def _established(info: PackageInfo) -> bool:
 def check_dependencies(
     base_files: dict[str, str], pr_files: dict[str, str], pypi: PyPIClient | None = None, offline: bool = False
 ) -> list[Finding]:
-    added = sorted(collect(pr_files) - collect(base_files))
+    # Direct dependencies only: lock files list every transitive package, which the PR author did not choose.
+    direct = {p: t for p, t in pr_files.items() if not p.endswith(".lock")}
+    direct_base = {p: t for p, t in base_files.items() if not p.endswith(".lock")}
+    added = sorted(collect(direct) - collect(direct_base))
     if not added:
         return []
     popular = popular_packages()
     findings: list[Finding] = []
     pypi = pypi or (None if offline else PyPIClient())
+    to_look_up = [] if offline or pypi is None else [n for n in added if n not in popular][:MAX_LOOKUPS]
+    infos: dict[str, PackageInfo | None] = {}
+    if to_look_up:
+        pool = ThreadPoolExecutor(max_workers=8)
+        futures = {pool.submit(pypi.lookup, n): n for n in to_look_up}
+        try:
+            for fut in as_completed(futures, timeout=LOOKUP_DEADLINE_S):
+                infos[futures[fut]] = fut.result()
+        except TimeoutError:
+            pass  # whatever did not answer in time is reported as "could not check"
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
     for name in added:
-        info = None if (offline or name in popular or pypi is None) else pypi.lookup(name)
+        info = infos.get(name)
         typo = near_typo(name, popular)
         if typo and info and info.exists and _established(info):
             typo = None  # an old, widely used package is not a typosquat (e.g. httpx2, pyaml)
@@ -205,6 +223,10 @@ def check_dependencies(
                 agent_instruction=f"You added the dependency `{name}`. Did you mean `{typo}`? Fix the name or explain why.",
             ))
         if offline or name in popular:
+            continue
+        if name not in to_look_up:
+            findings.append(Finding(checker=CHECKER, severity=Severity.INFO,
+                                    title=f"`{name}` not checked on PyPI (lookup limit reached)"))
             continue
         if info is None:
             findings.append(Finding(checker=CHECKER, severity=Severity.INFO,

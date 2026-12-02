@@ -127,7 +127,7 @@ def test_answers_flow_and_transcript(env, monkeypatch):
     hook(client, "issue_comment", answer)
 
     transcript = (CASES / "16-wordcount-claim-without-evidence" / "transcript.jsonl").read_text()
-    r = client.post("/api/transcripts", json={"repo": REPO, "branch": "fix/3-temp", "transcript": transcript},
+    r = client.post("/api/transcripts", json={"repo": REPO, "branch": "issue-3-temp", "transcript": transcript},
                     headers={"Authorization": "Bearer transcript-key"})
     assert r.status_code == 200
     assert client.post("/api/transcripts", json={"repo": REPO, "branch": "x", "transcript": ""},
@@ -137,7 +137,7 @@ def test_answers_flow_and_transcript(env, monkeypatch):
 
     gh.trees[(REPO, "b")] = read_tree(case / "base")
     gh.trees[(REPO, "h")] = read_tree(case / "pr")
-    hook(client, "pull_request", pr_payload("opened", 4, "h", "b", "", branch="fix/3-temp"))  # linked by branch
+    hook(client, "pull_request", pr_payload("opened", 4, "h", "b", "", branch="issue-3-temp"))  # linked by branch
     result = run_runner(monkeypatch, client, case / "pr", 4, "h")
     assert result["status"] == "warn"  # code is correct, but the claim had no evidence
     assert "no evidence" in [c for c in gh.comments_on(REPO, 4) if "verdict" in c][0]
@@ -193,7 +193,9 @@ def test_linked_issue_parsing():
     assert pipeline.linked_issue("This Fixes #12 and more") == 12
     assert pipeline.linked_issue("closes: #3") == 3
     assert pipeline.linked_issue("", "issue-45-add-thing") == 45
-    assert pipeline.linked_issue("", "fix/12-slugify") == 12
+    assert pipeline.linked_issue("", "fix/issue-12-slugify") == 12
+    assert pipeline.linked_issue("", "fix/12-slugify") is None
+    assert pipeline.linked_issue("", "hotfix/2024-12-02") is None
     assert pipeline.linked_issue("", "feature/v2-update") is None
     assert pipeline.linked_issue("see #4") is None
     assert pipeline.linked_issue("", "2024-cleanup") is None
@@ -256,3 +258,52 @@ def test_checker_crash_still_posts_a_verdict(env, monkeypatch):
     result = run_runner(monkeypatch, client, case / "pr", 12, "h")
     assert result["status"] == "could_not_verify"
     assert [c["conclusion"] for c in gh.check_runs.values()] == ["neutral"]
+
+
+def test_stale_ready_check_is_closed_by_sweeper(env):
+    import datetime as dt
+
+    client, gh, _ = env
+    case = CASES / "01-slugify-clean"
+    title, body = read_ticket(case)
+    hook(client, "issues", issue_payload("labeled", 20, title, body))
+    hook(client, "issue_comment", comment_payload(20, "/confirm", "OWNER"))
+    gh.trees[(REPO, "b")] = read_tree(case / "base")
+    gh.trees[(REPO, "h")] = read_tree(case / "pr")
+    hook(client, "pull_request", pr_payload("opened", 21, "h", "b", "Fixes #20"))
+    (check,) = gh.check_runs.values()
+    assert check["status"] == "in_progress"
+    assert pipeline.sweep_stale() == 0, "fresh verifications are left alone"
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)
+    assert pipeline.sweep_stale(now=later) == 1
+    assert check["status"] == "completed" and check["conclusion"] == "neutral"
+    assert "did not report" in check["summary"]
+
+
+def test_diff_uses_merge_base(env, monkeypatch):
+    client, gh, _ = env
+    case = CASES / "01-slugify-clean"
+    title, body = read_ticket(case)
+    hook(client, "issues", issue_payload("labeled", 30, title, body))
+    hook(client, "issue_comment", comment_payload(30, "/confirm", "OWNER"))
+    gh.trees[(REPO, "mb")] = read_tree(case / "base")
+    gh.trees[(REPO, "tip")] = {**read_tree(case / "base"), "tests/test_new_on_main.py": "def test_x():\n    assert 1\n"}
+    gh.trees[(REPO, "h")] = read_tree(case / "pr")
+    gh.merge_bases[(REPO, "tip", "h")] = "mb"
+    hook(client, "pull_request", pr_payload("opened", 31, "h", "tip", "Fixes #30"))
+    result = run_runner(monkeypatch, client, case / "pr", 31, "h")
+    assert result["status"] == "pass", "tests added on main after the branch point are not 'deleted'"
+
+
+def test_scoped_runner_keys(monkeypatch):
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "x")
+    monkeypatch.setenv("BLINDCHECK_RUNNER_KEYS", "acme/*=team-key, other/repo=other-key")
+    monkeypatch.setenv("BLINDCHECK_RUNNER_API_KEY", "global-key")
+    config.reset_settings()
+    with TestClient(app) as client:
+        def call(repo, key):
+            return client.post("/api/runner/manifest", json={"repo": repo, "pr_number": 1, "head_sha": "x"},
+                               headers={"Authorization": f"Bearer {key}"}).status_code
+        assert call("acme/shop", "team-key") == 200
+        assert call("other/repo", "team-key") == 403
+        assert call("acme/shop", "global-key") == 401, "the global key works in dev mode only"

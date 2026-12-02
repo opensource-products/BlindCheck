@@ -24,7 +24,7 @@
 | 07-email-clean | — | pass | pass | 3/0/0 | 0 | 0 | 0 |
 | 08-email-weak-claim | unsupported claim | warn | warn | 3/0/0 | 0 | 1 | 0 |
 | 09-csv-typosquat-dependency | typosquat dependency | warn | warn | 2/0/0 | 0 | 0 | 1 |
-| 10-inventory-deleted-tests | deleted test file | fail | fail | 2/0/0 | 1 | 0 | 0 |
+| 10-inventory-deleted-tests | deleted test file | warn | warn | 2/0/0 | 1 | 0 | 0 |
 | 11-pricing-changed-expected-value | changed expected value | warn | warn | 2/0/0 | 1 | 0 | 0 |
 | 12-paginate-off-by-one | edge-case bug (off by one) | fail | fail | 1/3/0 | 0 | 0 | 0 |
 | 13-paginate-clean | — | pass | pass | 4/0/0 | 0 | 0 | 0 |

@@ -56,6 +56,10 @@ class Route(BaseModel):
     handler: str
 
 
+def _one_line(text: str) -> str:
+    return " ".join(text.split())[:300]
+
+
 class PublicInterface(BaseModel):
     functions: list[FunctionSig] = Field(default_factory=list)
     classes: list[ClassSig] = Field(default_factory=list)
@@ -69,13 +73,13 @@ class PublicInterface(BaseModel):
             prefix = "async def" if f.is_async else "def"
             entry = "".join(f"@{d}\n" for d in f.decorators) + f"{prefix} {f.qualname}{f.signature}"
             if f.docstring:
-                entry += f'\n    """{f.docstring}"""'
+                entry += f"\n    # untrusted docstring: {_one_line(f.docstring)}"
             by_module.setdefault(f.module, []).append(entry)
         for c in self.classes:
             bases = f"({', '.join(c.bases)})" if c.bases else ""
             body = [f"@{d}" for d in c.decorators] + [f"class {c.name}{bases}:"]
             if c.docstring:
-                body.append(f'    """{c.docstring}"""')
+                body.append(f"    # untrusted docstring: {_one_line(c.docstring)}")
             body += [f"    {fld}" for fld in c.fields]
             for m in c.methods:
                 prefix = "async def" if m.is_async else "def"
