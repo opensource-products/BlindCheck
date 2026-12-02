@@ -145,9 +145,10 @@ def analyze(base_files: dict[str, str], pr_files: dict[str, str]) -> TamperAnaly
                                        "behaviour, restore it and make its tests pass."),
                 ))
             continue
-        before_fns, after_fns = _collect(before), _collect(after)
-        if before_fns is None:
+        parsed_before, after_fns = _collect(before), _collect(after)
+        if parsed_before is None:
             continue
+        before_fns = parsed_before
         if after_fns is None:
             result.findings.append(Finding(
                 checker=CHECKER, severity=Severity.WARN, file=path, kind="weakened",

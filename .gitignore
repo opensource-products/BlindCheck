@@ -8,3 +8,5 @@ __pycache__/
 blindcheck.db
 .blindcheck/
 .env
+mutants/
+dump.rdb

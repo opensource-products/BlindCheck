@@ -109,10 +109,10 @@ def parse_transcript(jsonl: str) -> Transcript:
                 elif name in EDIT_TOOLS:
                     t.edit_indexes.append(index)
             elif kind == "tool_result":
-                cmd = by_id.get(str(block.get("tool_use_id", "")))
-                if cmd:
-                    cmd.output = _text_of(block.get("content"))
-                    cmd.is_error = bool(block.get("is_error"))
+                result = by_id.get(str(block.get("tool_use_id", "")))
+                if result:
+                    result.output = _text_of(block.get("content"))
+                    result.is_error = bool(block.get("is_error"))
         if role == "assistant" and texts:
             last_text = "\n".join(texts)
     t.final_message = last_text

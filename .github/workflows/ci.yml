@@ -3,11 +3,32 @@ on:
   push:
     branches: [main, master, dev]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check .
+      - run: mypy blindcheck
+
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
@@ -15,9 +36,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
       - run: python -m pip install -e ".[dev]"
-      - run: ruff check .
-      - run: python -m pytest --cov=blindcheck --cov-report=term-missing
+      - name: Unit + end-to-end tests (coverage gate)
+        run: python -m pytest --cov=blindcheck --cov-report=term-missing --cov-fail-under=85
       - name: Phase 0 dataset (accuracy regression)
         run: blindcheck demo phase0/cases -q --out phase0-results
       - uses: actions/upload-artifact@v4
@@ -25,3 +47,44 @@ jobs:
         with:
           name: phase0-results
           path: phase0-results
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: blindcheck
+          POSTGRES_PASSWORD: blindcheck
+          POSTGRES_DB: blindcheck_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U blindcheck" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      BLINDCHECK_TEST_DATABASE_URL: postgresql+psycopg://blindcheck:blindcheck@localhost:5432/blindcheck_test
+      BLINDCHECK_TEST_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev,queue,postgres]"
+      - run: python -m pytest -m integration -rs tests/integration
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t blindcheck:ci .
+      - name: Smoke test (non-root, health endpoint)
+        run: |
+          docker run --rm blindcheck:ci id -u | grep -qx 10001
+          docker run -d --name bc -p 8000:8000 -e BLINDCHECK_DEV=1 -e DATABASE_URL=sqlite:////tmp/bc.db blindcheck:ci
+          for i in $(seq 1 30); do curl -fs localhost:8000/healthz && exit 0; sleep 2; done
+          docker logs bc; exit 1

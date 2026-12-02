@@ -164,8 +164,8 @@ def authenticate_runner(authorization: str | None, repo: str) -> None:
                 return
             raise HTTPException(403, "this runner key is not valid for that repository")
     try:
-        key = _jwks_client().get_signing_key_from_jwt(token)
-        claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=settings.oidc_audience,
+        signing_key = _jwks_client().get_signing_key_from_jwt(token)
+        claims = jwt.decode(token, signing_key.key, algorithms=["RS256"], audience=settings.oidc_audience,
                             issuer=GITHUB_OIDC_ISSUER)
     except jwt.PyJWTError as exc:
         raise HTTPException(401, f"invalid token: {exc}") from exc

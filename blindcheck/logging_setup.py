@@ -42,7 +42,7 @@ def setup_logging(json_logs: bool = True) -> None:
     root.propagate = False
     if settings.sentry_dsn:
         try:
-            import sentry_sdk  # type: ignore[import-not-found]
+            import sentry_sdk
 
             sentry_sdk.init(dsn=settings.sentry_dsn, traces_sample_rate=0.0)
         except ImportError:

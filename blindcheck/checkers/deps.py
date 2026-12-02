@@ -201,7 +201,7 @@ def check_dependencies(
     pypi = pypi or (None if offline else PyPIClient())
     to_look_up = [] if offline or pypi is None else [n for n in added if n not in popular][:MAX_LOOKUPS]
     infos: dict[str, PackageInfo | None] = {}
-    if to_look_up:
+    if to_look_up and pypi is not None:
         pool = ThreadPoolExecutor(max_workers=8)
         futures = {pool.submit(pypi.lookup, n): n for n in to_look_up}
         try:
